@@ -1,6 +1,11 @@
 # Project Context: Watchlist Studio
 
-**Current version: v2.21.5**
+**Current version: v2.21.6**
+
+### v2.21.6 Browser UI refactor
+
+- Moved Library filtering, rendering, batch management, title search, and bulk import to `library.js`.
+- Moved shared modal controls, toasts, detail previews, and Pick Tonight to `modals.js`. `app.js` holds shared state, theme and view controls, and startup wiring.
 
 ### v2.21.5 Pick Tonight India streaming filters
 
@@ -38,10 +43,10 @@ Watchlist Studio is a personal media discovery and tracking app. It helps users 
 - **Backend:** Firebase Authentication and Cloud Firestore using the compat SDK.
 - **Metadata and discovery:** TMDB `/search/multi`, `/discover`, `/trending`, and `/watch/providers` endpoints.
 - **Hosting:** [GitHub Pages](https://shanalpersonal-afk.github.io/watchlist-manager/).
-- **Main files:** `index.html`, `config.js`, `api.js`, `store.js`, `discover.js`, `tour.js`, `app.js`, and the Cloudflare Worker reference `worker.js`. `style.css` is legacy and currently unused.
+- **Main files:** `index.html`, `config.js`, `api.js`, `store.js`, `discover.js`, `tour.js`, `library.js`, `modals.js`, `app.js`, and the Cloudflare Worker reference `worker.js`. `style.css` is legacy and currently unused.
 - **Installable web app:** `manifest.json` and Apple web app metadata support standalone installation. The splash screen and dashboard footer show Save as App steps for iPhone, Android, and desktop.
 
-`config.js` assigns `window.APP_CONFIG` with the Firebase web configuration and Cloudflare Worker URL. The page loads classic scripts in this order: `config.js` → `api.js` → `store.js` → `discover.js` → `tour.js` → `app.js`. The code stays in vanilla browser JavaScript with no modules, Node.js, or bundler; the TMDB API key is a Worker secret.
+`config.js` assigns `window.APP_CONFIG` with the Firebase web configuration and Cloudflare Worker URL. The page loads classic scripts in this order: `config.js` → `api.js` → `store.js` → `discover.js` → `tour.js` → `library.js` → `modals.js` → `app.js`. The code stays in vanilla browser JavaScript with no modules, Node.js, or bundler; the TMDB API key is a Worker secret.
 
 ## 3. Completed Features Through v2.21.0
 
@@ -73,7 +78,9 @@ Watchlist Studio is a personal media discovery and tracking app. It helps users 
 - `store.js`: Firebase setup, profiles, shared lists, watchlist listener, and data mutations.
 - `discover.js`: Discover, AI Picks caching, and taste onboarding.
 - `tour.js`: guided tour and What's New release notes.
-- `app.js`: shared browser state, UI helpers, filtering, rendering, and DOM startup.
+- `library.js`: Library filters, watchlist rendering, batch management, title search, and bulk import.
+- `modals.js`: shared modal controls, toasts, detail previews, and Pick Tonight.
+- `app.js`: shared browser state, theme and view controls, and DOM startup.
 - `worker.js`: Cloudflare Worker reference, including TMDB transient-error retries.
 
 ### v2.21.0 Reliability, analytics, Surprise Me, and sharing
@@ -234,7 +241,9 @@ Watchlist Studio is a personal media discovery and tracking app. It helps users 
 - `store.js` — Firebase initialization, auth listener, user profile, shared lists, analytics, errors, and watchlist mutations.
 - `discover.js` — India discovery, taste wizard, and in-memory AI Picks cache.
 - `tour.js` — guided tour and What's New release history.
-- `app.js` — global UI state, event wiring, filters, modal previews, Library rendering, and bulk import.
+- `library.js` — Library filters, watchlist rendering, batch management, title search, and bulk import.
+- `modals.js` — shared modal controls, toasts, detail previews, and Pick Tonight.
+- `app.js` — shared state, theme and view controls, and startup wiring.
 - `style.css` — removed in v2.21.0 because the app does not use it.
 
 ### Key functions by file

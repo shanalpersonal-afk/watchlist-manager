@@ -1,0 +1,589 @@
+// Modal controls, toasts, title previews, and Pick Tonight.
+
+let activePreviewSaved = false;
+let modalLockObserver = null;
+let tonightFreshPicks = [];
+let tonightFreshLoadToken = 0;
+
+// Lock background scrolling while any modal is visible.
+function initModalScrollLock() {
+    modalLockObserver = new MutationObserver(syncModalBodyScroll);
+    document.querySelectorAll('[data-modal-lock]').forEach(modal => modalLockObserver.observe(modal, { attributes: true, attributeFilter: ['class'] }));
+    syncModalBodyScroll();
+}
+
+function syncModalBodyScroll() {
+    const anyModalOpen = [...document.querySelectorAll('[data-modal-lock]')].some(modal => !modal.classList.contains('hidden'));
+    document.body.classList.toggle('overflow-hidden', anyModalOpen);
+}
+
+function showModal(id) {
+    document.getElementById(id)?.classList.remove('hidden');
+    syncModalBodyScroll();
+}
+
+function hideModal(id) {
+    document.getElementById(id)?.classList.add('hidden');
+    syncModalBodyScroll();
+}
+
+// Toggle the responsive Filter & Sort sheet.
+function toggleFilterDrawer() {
+    const drawer = document.getElementById('filterDrawer');
+    const button = document.getElementById('toggleFilterDrawerBtn');
+    if (!drawer) return;
+    const isOpening = drawer.classList.contains('hidden');
+    if (isOpening) showModal('filterDrawer');
+    else hideModal('filterDrawer');
+    if (button) button.setAttribute('aria-expanded', String(isOpening));
+}
+
+function toggleAccountMenu(forceOpen) {
+    const menu = document.getElementById('accountMenuModal');
+    if (!menu) return;
+    const open = typeof forceOpen === 'boolean' ? forceOpen : menu.classList.contains('hidden');
+    if (open) showModal('accountMenuModal');
+    else hideModal('accountMenuModal');
+}
+
+function openSharedListsModal() {
+    document.getElementById('sharedListsStatus').textContent = '';
+    showModal('sharedListModal');
+}
+
+// Open the paste-list dialog without navigating away from Add Titles.
+function openBulkUploadModal() {
+    showModal('bulkUploadModal');
+    document.getElementById('bulkTitles')?.focus();
+}
+
+// Close the paste-list dialog.
+function closeBulkUploadModal() {
+    hideModal('bulkUploadModal');
+}
+
+// Show a brief success, info, or error message without blocking the screen.
+function showToast(message, variant = 'success', action = null) {
+    const container = document.getElementById('toastContainer');
+    if (!container) return;
+    const toast = document.createElement('div');
+    const variantClasses = {
+        success: 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200',
+        error: 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200',
+        info: 'border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-200'
+    };
+    toast.className = `rounded-xl border px-4 py-3 text-sm font-semibold shadow-xl ${variantClasses[variant] || variantClasses.success}`;
+    toast.setAttribute('role', 'status');
+    const text = document.createElement('span');
+    text.textContent = message;
+    toast.appendChild(text);
+    if (action?.label && typeof action.onClick === 'function') {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = action.label;
+        button.className = 'ml-3 underline underline-offset-2';
+        button.addEventListener('click', () => { action.onClick(); toast.remove(); });
+        toast.appendChild(button);
+    }
+    container.appendChild(toast);
+    window.setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2', 'transition-all');
+        window.setTimeout(() => toast.remove(), 250);
+    }, 3200);
+}
+
+// Open a quick preview with title details and the right add or watched action.
+async function openDetailPreview(item, isSaved = Boolean(item?.docId)) {
+    if (!item) return;
+    showModal('detailPreviewModal');
+    activePreviewItem = item;
+    activePreviewSaved = isSaved;
+    const poster = document.getElementById('detailPreviewPoster');
+    const fallback = document.getElementById('detailPreviewPosterFallback');
+    const title = document.getElementById('detailPreviewTitle');
+    const metadata = document.getElementById('detailPreviewMeta');
+    const platforms = document.getElementById('detailPreviewPlatforms');
+    const overview = document.getElementById('detailPreviewOverview');
+    const aiReason = document.getElementById('detailPreviewAIReason');
+    const action = document.getElementById('detailPreviewActionBtn');
+    const manageActions = document.getElementById('detailPreviewManageActions');
+    const trailerButton = document.getElementById('detailPreviewTrailerBtn');
+    const shareButton = document.getElementById('detailPreviewShareBtn');
+    const mediaType = item.mediaType || item.type;
+    const tmdbId = item.id || item.tmdbId;
+    const canShareTitle = Boolean(tmdbId && (mediaType === 'movie' || mediaType === 'tv'));
+    const surpriseBadge = document.getElementById('detailPreviewSurpriseBadge');
+    surpriseBadge?.classList.toggle('hidden', !item.tonightPick);
+    trailerButton?.classList.toggle('hidden', !canShareTitle);
+    shareButton?.classList.toggle('hidden', !canShareTitle);
+    if (canShareTitle) {
+        trailerButton.href = `https://www.youtube.com/results?search_query=${encodeURIComponent(`${item.title || ''} trailer`)}`;
+        loadPreviewTrailer(item);
+    }
+    document.getElementById('detailPreviewCandidateActions')?.classList.toggle('hidden', isSaved || !(item.id || item.tmdbId));
+    const imageUrl = item.poster || null;
+    poster.classList.toggle('hidden', !imageUrl);
+    fallback.classList.toggle('hidden', Boolean(imageUrl));
+    fallback.classList.toggle('flex', !imageUrl);
+    if (imageUrl) {
+        poster.src = imageUrl.replace('/w200/', '/w500/');
+        poster.alt = `Poster for ${item.title || 'title'}`;
+    } else poster.removeAttribute('src');
+    title.textContent = item.title || 'Untitled';
+    metadata.textContent = `${item.year || 'N/A'} · ${item.typeLabel || (item.mediaType === 'tv' || item.type === 'tv' ? '📺 TV Show' : '🎬 Movie')} · ⭐ ${item.rating || 'N/A'} · ${item.language || 'Unknown Language'}`;
+    overview.textContent = item.overview || 'No synopsis is available for this title.';
+    aiReason?.classList.toggle('hidden', !item.aiReason);
+    if (aiReason) aiReason.textContent = item.aiReason ? `🤖 AI Pick: ${item.aiReason}` : '';
+    const renderProviders = () => {
+        const paid = item.platforms || [];
+        const free = item.freePlatforms || [];
+        platforms.textContent = [paid.length ? `🇮🇳 Subscription OTTs: ${paid.join(', ')}` : '', free.length ? `🆓 Free / With Ads: ${free.join(', ')}` : ''].filter(Boolean).join(' · ') || '🇮🇳 India OTTs: Not available';
+    };
+    renderProviders();
+    action.textContent = isSaved ? (item.watched ? '↩️ Mark To Watch' : '✓ Mark Watched') : '+ Add to Watchlist';
+    manageActions?.classList.toggle('hidden', !isSaved);
+    if ((!Array.isArray(item.platforms) || !Array.isArray(item.freePlatforms)) && (item.id || item.tmdbId)) {
+        platforms.textContent = '🇮🇳 India OTTs: Loading…';
+        const mediaType = item.mediaType || item.type;
+        const providerNames = await fetchCandidateIndiaPlatforms(mediaType, item.id || item.tmdbId);
+        if (activePreviewItem === item) {
+            item.platforms = providerNames.platforms;
+            item.freePlatforms = providerNames.freePlatforms;
+            if (!item.platform || item.platform === 'Not Streaming in IN') item.platform = providerNames.platform;
+            renderProviders();
+        }
+    }
+}
+
+// Load a trailer only when its title preview is opened.
+async function loadPreviewTrailer(item) {
+    const mediaType = item.mediaType || item.type;
+    const tmdbId = item.id || item.tmdbId;
+    if (!tmdbId || !['movie', 'tv'].includes(mediaType)) return;
+    const trailerUrl = await fetchTMDBTrailerUrl(mediaType, tmdbId);
+    const button = document.getElementById('detailPreviewTrailerBtn');
+    if (activePreviewItem === item && button) button.href = trailerUrl;
+}
+
+// Share this title as a link that opens its add-to-watchlist preview.
+async function shareActivePreview() {
+    const item = activePreviewItem;
+    if (!item) return;
+    const mediaType = item.mediaType || item.type;
+    const tmdbId = item.id || item.tmdbId;
+    if (!tmdbId || !['movie', 'tv'].includes(mediaType)) return;
+    const shareUrl = new URL(window.location.href);
+    shareUrl.search = '';
+    shareUrl.hash = '';
+    shareUrl.searchParams.set('add', `${mediaType}:${tmdbId}`);
+    try {
+        if (navigator.share) await navigator.share({ title: item.title || 'Watchlist title', text: `Add ${item.title || 'this title'} to your watchlist`, url: shareUrl.href });
+        else await copyShareUrl(shareUrl.href);
+        trackEvent('title_shared', { media_type: mediaType });
+    } catch (error) {
+        if (error?.name === 'AbortError') return;
+        try {
+            await copyShareUrl(shareUrl.href);
+            trackEvent('title_shared', { media_type: mediaType });
+        } catch (copyError) {
+            showToast('Could not copy the share link.', 'error');
+        }
+    }
+}
+
+// Copy a link with the Clipboard API and a browser textarea fallback.
+async function copyShareUrl(url) {
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(url);
+    else {
+        const field = document.createElement('textarea');
+        field.value = url;
+        field.style.position = 'fixed';
+        field.style.opacity = '0';
+        document.body.appendChild(field);
+        field.select();
+        const copied = document.execCommand('copy');
+        field.remove();
+        if (!copied) throw new Error('Clipboard copy failed.');
+    }
+    showToast('Share link copied!', 'success');
+}
+
+// Close the title preview sheet.
+function closeDetailPreview() {
+    hideModal('detailPreviewModal');
+    activePreviewItem = null;
+}
+
+// Add the previewed title or toggle its watched state.
+async function handleDetailPreviewAction() {
+    if (!activePreviewItem) return;
+    const action = document.getElementById('detailPreviewActionBtn');
+    if (action?.disabled) return;
+    if (action) action.disabled = true;
+    try {
+        if (activePreviewSaved && activePreviewItem.docId) {
+            await toggleWatched(activePreviewItem.docId);
+            showToast(activePreviewItem.watched ? 'Moved back to To Watch.' : 'Marked as watched.');
+        } else {
+            const saved = await saveCandidateToWatchlist(activePreviewItem);
+            showToast(saved ? 'Added to your watchlist.' : 'This title is already saved.', saved ? 'success' : 'info');
+        }
+        closeDetailPreview();
+    } catch (error) {
+        showToast(`Could not update title: ${error.message}`, 'error');
+    } finally {
+        if (action) action.disabled = false;
+    }
+}
+
+// Pick Tonight recommendations and rendering.
+function shuffleTonightItems(items) {
+    const shuffled = [...(Array.isArray(items) ? items : [])];
+    for (let index = shuffled.length - 1; index > 0; index -= 1) {
+        const swapIndex = Math.floor(Math.random() * (index + 1));
+        [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+    }
+    return shuffled;
+}
+
+// Section A: choose saved unwatched titles and prioritize subscription or free availability.
+async function renderTonightWatchlistPicks() {
+    const section = document.getElementById('tonightWatchlistSection');
+    const container = document.getElementById('tonightWatchlistResults');
+    if (!section || !container) return;
+    const unwatched = (Array.isArray(currentWatchlistItems) ? currentWatchlistItems : []).filter(item => item && !item.watched);
+    if (!unwatched.length) {
+        section.classList.add('hidden');
+        container.replaceChildren();
+        return;
+    }
+    await Promise.allSettled(unwatched.map(async item => {
+        if ((!Array.isArray(item.platforms) || !Array.isArray(item.freePlatforms)) && (item.tmdbId || item.id)) {
+            const availability = await fetchCandidateIndiaPlatforms(item.type === 'tv' ? 'tv' : 'movie', item.tmdbId || item.id);
+            item.platforms = availability.platforms;
+            item.freePlatforms = availability.freePlatforms;
+            item.platform = availability.platform;
+        }
+    }));
+    const streamable = unwatched.filter(isCandidateStreamableForUser);
+    const ranked = shuffleTonightItems(streamable.length ? streamable : unwatched);
+    section.classList.remove('hidden');
+    container.replaceChildren();
+    ranked.slice(0, 2).forEach(item => {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 text-left dark:border-slate-800 dark:bg-slate-950';
+        card.addEventListener('click', () => openDetailPreview(item, true));
+        if (item.poster) {
+            const poster = document.createElement('img');
+            poster.src = item.poster.replace('/w200/', '/w500/');
+            poster.alt = `Poster for ${item.title}`;
+            poster.className = 'aspect-[2/3] w-full object-cover';
+            card.appendChild(poster);
+        } else {
+            const fallback = document.createElement('div');
+            fallback.className = 'flex aspect-[2/3] items-center justify-center bg-slate-200 text-3xl dark:bg-slate-800';
+            fallback.textContent = '🎬';
+            card.appendChild(fallback);
+        }
+        const label = document.createElement('span');
+        label.className = 'block truncate px-2 py-2 text-xs font-bold';
+        label.textContent = item.title || 'Untitled';
+        card.appendChild(label);
+        container.appendChild(card);
+    });
+}
+
+// Keep Pick Tonight recommendations within India and the user's available services.
+function isCandidateStreamableForUser(candidate) {
+    if (!candidate || typeof candidate !== 'object') return false;
+    const platforms = (Array.isArray(candidate.platforms) ? candidate.platforms : []).map(normalizePlatformName);
+    const freePlatforms = (Array.isArray(candidate.freePlatforms) ? candidate.freePlatforms : []).map(normalizePlatformName);
+    const subscriptions = (Array.isArray(userProfile?.subscriptions) ? userProfile.subscriptions : []).map(normalizePlatformName);
+    if (subscriptions.length) return platforms.some(platform => subscriptions.includes(platform)) || freePlatforms.length > 0;
+    return platforms.length > 0 || freePlatforms.length > 0;
+}
+
+function setTonightAvailabilityBadge(candidate) {
+    const subscriptions = (Array.isArray(userProfile?.subscriptions) ? userProfile.subscriptions : []).map(normalizePlatformName);
+    const platforms = Array.isArray(candidate.platforms) ? candidate.platforms : [];
+    const freePlatforms = Array.isArray(candidate.freePlatforms) ? candidate.freePlatforms : [];
+    const subscribedPlatform = platforms.find(platform => subscriptions.includes(normalizePlatformName(platform)));
+    candidate.platform = subscribedPlatform || (freePlatforms.length ? `🆓 Free: ${freePlatforms[0]}` : (platforms[0] || 'Not Streaming in IN'));
+}
+
+async function fetchTonightIndiaAvailability(candidates) {
+    const settled = await Promise.allSettled(candidates.map(async candidate => {
+        const availability = await fetchCandidateIndiaPlatforms(candidate.mediaType, candidate.id);
+        candidate.platforms = availability.platforms;
+        candidate.freePlatforms = availability.freePlatforms;
+        setTonightAvailabilityBadge(candidate);
+        return candidate;
+    }));
+    return settled.filter(result => result.status === 'fulfilled').map(result => result.value).filter(isCandidateStreamableForUser);
+}
+
+function normalizeTonightCandidate(item, fallbackMediaType = '') {
+    if (!item || typeof item !== 'object') return null;
+    const mediaType = item.mediaType || item.media_type || fallbackMediaType ||
+        (item.first_air_date ? 'tv' : 'movie');
+    const rawYear = item.year !== undefined
+        ? String(item.year)
+        : (item.release_date || item.first_air_date || '');
+    const year = String(rawYear).split('-')[0] || 'N/A';
+    let rating = 'N/A';
+    if (typeof item.vote_average === 'number' && Number.isFinite(item.vote_average)) rating = item.vote_average.toFixed(1);
+    else if (item.rating !== undefined && item.rating !== null && item.rating !== 'N/A') rating = String(item.rating);
+    return {
+        ...item,
+        id: item.id || item.tmdbId,
+        tmdbId: item.id || item.tmdbId,
+        mediaType,
+        title: item.title || item.name || 'Untitled',
+        year: year === 'N/A' ? 'N/A' : year,
+        rating,
+        poster: item.poster || (item.poster_path ? `https://image.tmdb.org/t/p/w200${item.poster_path}` : null),
+        overview: item.overview || ''
+    };
+}
+
+// Section B: use taste matches first, then broaden to popular India titles.
+async function generateTonightFreshPicks() {
+    const profile = currentUser && userProfileUid === currentUser.uid
+        ? userProfile
+        : normalizeUserProfile(null);
+    const languages = shuffleTonightItems((Array.isArray(profile.languages) ? profile.languages : []).filter(code => /^[a-z]{2,3}$/i.test(String(code)))).slice(0, 2);
+    const genres = shuffleTonightItems(Array.isArray(profile.genres) ? profile.genres : []).slice(0, 2);
+    const mediaTypes = ['movie', 'tv'];
+    const watchlistItems = Array.isArray(currentWatchlistItems) ? currentWatchlistItems : [];
+    const titleKey = item => `${String(item.mediaType || item.type || '').toLocaleLowerCase()}:${String(item.title || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase()}:${String(item.year || 'N/A').split('-')[0]}`;
+    const identityKey = item => `${String(item.mediaType || item.type || '').toLocaleLowerCase()}:${String(item.id || item.tmdbId || '')}`;
+    const watchlistIds = new Set(watchlistItems.map(identityKey).filter(key => !key.endsWith(':')));
+    const watchlistTitleYears = new Set(watchlistItems.map(titleKey).filter(key => !key.startsWith(':')));
+    // Legacy dismissedIds contain no media type, so only typed dismissal records are safe to match here.
+    const dismissedItems = Array.isArray(profile.dismissedItems) ? profile.dismissedItems : [];
+    const dismissedIds = new Set(dismissedItems.map(identityKey).filter(key => !key.endsWith(':')));
+    const dismissedTitleYears = new Set(dismissedItems.map(titleKey).filter(key => !key.startsWith(':')));
+    const isExcluded = candidate => {
+        const id = identityKey(candidate);
+        const titleYear = titleKey(candidate);
+        return watchlistIds.has(id) || watchlistTitleYears.has(titleYear) || isAlreadyInWatchlist(candidate) ||
+            dismissedIds.has(id) || dismissedTitleYears.has(titleYear);
+    };
+
+    const uniqueRenderable = items => [...new Map(items
+        .map(item => normalizeTonightCandidate(item, item?.mediaType))
+        .filter(isTonightCandidateRenderable)
+        .filter(candidate => !isExcluded(candidate))
+        .map(candidate => [`${candidate.mediaType}:${candidate.id}`, candidate])).values()];
+
+    const languageJobs = languages.length ? languages : ['All'];
+    const genreJobs = genres.length ? genres : ['All'];
+    const jobs = mediaTypes.flatMap(mediaType =>
+        languageJobs.flatMap(language => genreJobs.map(genre => ({ mediaType, language, genre })))
+    ).slice(0, 8);
+    if (!jobs.length) mediaTypes.forEach(mediaType => jobs.push({ mediaType, language: 'All', genre: 'All' }));
+
+    const settled = await Promise.allSettled(jobs.map(async ({ mediaType, language, genre }) => {
+        const params = new URLSearchParams({
+            sort_by: 'popularity.desc',
+            'vote_count.gte': '10',
+            page: String(1 + Math.floor(Math.random() * 3))
+        });
+        if (language !== 'All') params.set('with_original_language', language);
+        if (genre !== 'All') {
+            const genreId = Number.isFinite(Number(genre)) ? Number(genre) : TRENDING_GENRE_IDS[genre]?.[mediaType];
+            if (genreId) params.set('with_genres', String(genreId));
+        }
+        const response = await fetch(buildTMDBUrl(`/discover/${mediaType}`, params));
+        if (!response.ok) throw new Error(`TMDB ${mediaType} discover returned ${response.status}.`);
+        const data = await response.json();
+        return (data.results || []).map(result => normalizeTonightCandidate(result, mediaType));
+    }));
+    settled.forEach((result, index) => {
+        if (result.status === 'rejected') { console.error('Pick Tonight taste query failed.', jobs[index], result.reason); logAppError('pick_tonight', result.reason); }
+    });
+
+    let candidates = shuffleTonightItems(settled
+        .filter(result => result.status === 'fulfilled')
+        .flatMap(result => result.value)
+        .map(candidate => normalizeTonightCandidate(candidate, candidate?.mediaType))
+        .filter(isTonightCandidateRenderable)
+        .filter(candidate => !isExcluded(candidate)));
+    // Reuse already loaded AI picks and recommendations from watched or taste seed titles.
+    if (typeof aiPicksCache !== 'undefined' && aiPicksCache instanceof Map) {
+        candidates.push(...[...aiPicksCache.values()].flat());
+    }
+    const seeds = [
+        ...watchlistItems.filter(item => item.watched && item.tmdbId).map(item => ({ id: item.tmdbId, mediaType: item.type === 'tv' ? 'tv' : 'movie' })),
+        ...(Array.isArray(profile.tasteSeedMovies) ? profile.tasteSeedMovies : [])
+    ];
+    const uniqueSeeds = [...new Map(seeds.filter(seed => seed?.id && ['movie', 'tv'].includes(seed.mediaType)).map(seed => [`${seed.mediaType}:${seed.id}`, seed])).values()].slice(0, 3);
+    const recommendationResults = await Promise.allSettled(uniqueSeeds.map(async seed => {
+        const response = await fetch(buildTMDBUrl(`/${seed.mediaType}/${encodeURIComponent(seed.id)}/recommendations`, { page: '1' }));
+        if (!response.ok) throw new Error(`TMDB ${seed.mediaType} recommendations returned ${response.status}.`);
+        const data = await response.json();
+        return (data.results || []).map(result => normalizeTonightCandidate(result, seed.mediaType));
+    }));
+    recommendationResults.forEach(result => { if (result.status === 'rejected') { console.error('Pick Tonight recommendations failed.', result.reason); logAppError('pick_tonight', result.reason); } });
+    candidates.push(...recommendationResults.filter(result => result.status === 'fulfilled').flatMap(result => result.value));
+    candidates = shuffleTonightItems(uniqueRenderable(candidates)).slice(0, 16);
+    candidates = await fetchTonightIndiaAvailability(candidates);
+
+    // Query India titles only from services the user can access.
+    if (candidates.length < 2) {
+        const subscriptions = (Array.isArray(profile.subscriptions) ? profile.subscriptions : []).map(normalizePlatformName);
+        const providerMap = subscriptions.length ? await fetchIndiaWatchProviderMap() : new Map();
+        const subscribedProviderIds = [...new Set(subscriptions.flatMap(name => String(providerMap.get(name) || '').split('|').filter(Boolean)))].join('|');
+        const monetizationQueries = subscriptions.length
+            ? [
+                ...(subscribedProviderIds ? [{ monetization: 'flatrate', providers: subscribedProviderIds }] : []),
+                { monetization: 'free|ads', providers: '' }
+            ]
+            : [{ monetization: 'flatrate|free|ads', providers: '' }];
+        const fallbackJobs = ['movie', 'tv'].flatMap(mediaType => monetizationQueries.map(query => ({ mediaType, query })));
+        const fallbackSettled = await Promise.allSettled(fallbackJobs.map(async ({ mediaType, query }) => {
+            const params = new URLSearchParams({ watch_region: 'IN', with_watch_monetization_types: query.monetization, sort_by: 'popularity.desc', 'vote_count.gte': '5', page: '1' });
+            if (query.providers) params.set('with_watch_providers', query.providers);
+            const response = await fetch(buildTMDBUrl(`/discover/${mediaType}`, params));
+            if (!response.ok) throw new Error(`TMDB India ${mediaType} fallback returned ${response.status}.`);
+            const data = await response.json();
+            return (data.results || []).map(result => normalizeTonightCandidate(result, mediaType));
+        }));
+        fallbackSettled.forEach((result, index) => {
+            if (result.status === 'rejected') { console.error('Pick Tonight India fallback query failed.', fallbackJobs[index], result.reason); logAppError('pick_tonight', result.reason); }
+        });
+        const fallback = fallbackSettled
+            .filter(result => result.status === 'fulfilled')
+            .flatMap(result => result.value)
+            .map(candidate => normalizeTonightCandidate(candidate, candidate?.mediaType));
+        const fallbackPool = [...uniqueRenderable([...candidates, ...shuffleTonightItems(fallback)])].slice(0, 16);
+        candidates = await fetchTonightIndiaAvailability(fallbackPool);
+        candidates = shuffleTonightItems(candidates).slice(0, 3);
+        if (candidates.length < 2) console.warn('Pick Tonight could not find two eligible cards after the India streaming fallback.', { count: candidates.length });
+    }
+    return shuffleTonightItems(candidates).map(candidate => normalizeTonightCandidate(candidate, candidate?.mediaType))
+        .filter(isTonightCandidateRenderable)
+        .slice(0, 3);
+}
+
+function isTonightCandidateRenderable(candidate) {
+    return Boolean(
+        candidate?.id &&
+        candidate.title &&
+        candidate.title !== 'Untitled' &&
+        candidate.year &&
+        candidate.year !== 'N/A' &&
+        candidate.rating &&
+        candidate.rating !== 'N/A' &&
+        candidate.poster
+    );
+}
+
+async function renderTonightFreshPicks(candidates) {
+    const container = document.getElementById('tonightFreshResults');
+    if (!container) return;
+    container.replaceChildren();
+    if (!candidates.length) {
+        const fallback = document.createElement('p');
+        fallback.className = 'text-xs text-slate-500';
+        fallback.textContent = 'Try a fresh pick again in a moment.';
+        container.appendChild(fallback);
+        return;
+    }
+    container.className = 'grid grid-cols-1 gap-2';
+    candidates.forEach(rawCandidate => {
+        const candidate = normalizeTonightCandidate(rawCandidate, rawCandidate?.mediaType);
+        if (!candidate?.id) return;
+        const card = document.createElement('article');
+        card.className = 'flex min-w-0 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-2 dark:border-slate-800 dark:bg-slate-950';
+        if (candidate.poster) {
+            const poster = document.createElement('img');
+            poster.src = candidate.poster.replace('/w200/', '/w500/');
+            poster.alt = `Poster for ${candidate.title}`;
+            poster.className = 'h-28 w-20 shrink-0 rounded-lg object-cover';
+            card.appendChild(poster);
+        } else {
+            const fallback = document.createElement('div');
+            fallback.className = 'flex h-28 w-20 shrink-0 items-center justify-center rounded-lg bg-slate-200 text-2xl dark:bg-slate-800';
+            fallback.textContent = '🎬';
+            card.appendChild(fallback);
+        }
+        const details = document.createElement('div');
+        details.className = 'min-w-0 flex-1';
+        const title = document.createElement('h4');
+        title.className = 'truncate text-sm font-bold';
+        title.textContent = candidate.title;
+        const meta = document.createElement('p');
+        meta.className = 'mt-1 text-xs text-slate-500 dark:text-slate-400';
+        meta.textContent = `${candidate.year || 'N/A'} · ⭐ ${candidate.rating || 'N/A'}`;
+        const ott = document.createElement('p');
+        ott.className = 'mt-2 truncate text-[11px] font-semibold text-sky-700 dark:text-sky-300';
+        ott.textContent = candidate.platform || 'Finding India OTT…';
+        details.append(title, meta, ott);
+        const actions = document.createElement('div');
+        actions.className = 'mt-2 flex gap-2';
+        const trailer = document.createElement('button');
+        trailer.type = 'button';
+        trailer.className = 'rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-bold dark:border-slate-700';
+        trailer.textContent = '▶ Trailer';
+        trailer.addEventListener('click', async () => {
+            trailer.disabled = true;
+            const url = await fetchTMDBTrailerUrl(candidate.mediaType, candidate.id);
+            trailer.disabled = false;
+            window.open(url, '_blank', 'noopener');
+        });
+        const add = document.createElement('button');
+        add.type = 'button';
+        add.className = 'rounded-lg bg-sky-500 px-3 py-2 text-xs font-bold text-white';
+        add.textContent = '+ Add';
+        add.addEventListener('click', async () => {
+            try {
+                const saved = await saveCandidateToWatchlist(candidate, add);
+                if (saved) {
+                    add.textContent = '✓ Added';
+                    card.classList.add('opacity-75');
+                    generateTonightPicks();
+                }
+            } catch (error) {
+                showToast(error.message || 'Could not add this title.', 'error');
+            }
+        });
+        actions.append(trailer, add);
+        details.appendChild(actions);
+        card.appendChild(details);
+        container.appendChild(card);
+
+        setTonightAvailabilityBadge(candidate);
+        ott.textContent = candidate.platform;
+    });
+}
+
+async function generateTonightPicks() {
+    await renderTonightWatchlistPicks();
+    const container = document.getElementById('tonightFreshResults');
+    if (container) {
+        container.textContent = 'Finding fresh picks…';
+        container.className = 'grid grid-cols-1 gap-2';
+    }
+    const requestToken = ++tonightFreshLoadToken;
+    try {
+        const candidates = await generateTonightFreshPicks();
+        if (requestToken === tonightFreshLoadToken) await renderTonightFreshPicks(candidates);
+    } catch (error) {
+        console.error('Could not generate Pick Tonight recommendations.', error);
+        logAppError('pick_tonight', error);
+        if (requestToken === tonightFreshLoadToken) await renderTonightFreshPicks([]);
+    }
+}
+
+function openPickTonightModal() {
+    trackEvent('pick_tonight_used');
+    showModal('pickTonightModal');
+    generateTonightPicks();
+}
+
+function rerollTonightPicks() {
+    trackEvent('pick_tonight_used');
+    generateTonightPicks();
+}
