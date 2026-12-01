@@ -60,9 +60,8 @@ function updateDiscoverFilterUI() {
     if (filterButton) filterButton.textContent = `🎛️ Filter${count ? ` (${count})` : ''}`;
     const summary = document.getElementById('discoverActiveSummary');
     const summaryText = document.getElementById('discoverActiveSummaryText');
-    const showSummary = labels.length > 0 && (discoverMode === 'profile' || discoverMode === 'custom');
-    summary?.classList.toggle('hidden', !showSummary);
-    if (summaryText) summaryText.textContent = labels.join(' • ');
+    summary?.classList.toggle('hidden', count === 0);
+    if (summaryText) summaryText.textContent = count ? labels.join(' • ') : '';
 }
 
 function initDiscoverPresets() {
@@ -628,8 +627,8 @@ function renderTrendingSkeletons(shelf) {
     shelf.replaceChildren();
     for (let index = 0; index < 6; index += 1) {
         const card = document.createElement('div');
-        card.className = 'overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950';
-        card.innerHTML = '<div class="aspect-[2/3] animate-pulse bg-slate-200 dark:bg-slate-800"></div><div class="space-y-2 p-2"><div class="h-3 w-4/5 animate-pulse rounded bg-slate-200 dark:bg-slate-800"></div><div class="h-2 w-1/2 animate-pulse rounded bg-slate-200 dark:bg-slate-800"></div></div>';
+        card.className = 'min-w-0 overflow-hidden rounded-xl md:border md:border-slate-200 md:bg-slate-50 dark:md:border-slate-800 dark:md:bg-slate-950';
+        card.innerHTML = '<div class="aspect-[2/3] animate-pulse rounded-xl bg-slate-200 dark:bg-slate-800 md:rounded-none"></div><div class="space-y-2 py-2 md:px-2"><div class="h-3 w-4/5 animate-pulse rounded bg-slate-200 dark:bg-slate-800"></div><div class="h-2 w-1/2 animate-pulse rounded bg-slate-200 dark:bg-slate-800"></div></div>';
         shelf.appendChild(card);
     }
 }
@@ -641,7 +640,7 @@ function updateTrendingPlatformBadge(candidate) {
     const isFree = !(candidate.platforms || []).length && (candidate.freePlatforms || []).length > 0;
     const platform = candidate.platform || `Not Streaming in ${getActiveRegion()}`;
     badge.textContent = isFree ? `🆓 ${platform}` : platform;
-    badge.className = `absolute top-2 right-2 max-w-[85%] truncate rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase text-white shadow-md ${isFree ? 'bg-emerald-600' : getPlatformBadgeClass(platform)}`;
+    badge.className = `absolute top-2 right-2 max-w-[calc(100%-3rem)] truncate rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase text-white shadow-md ${isFree ? 'bg-emerald-600' : getPlatformBadgeClass(platform)}`;
 }
 
 function renderTrendingShelf(candidates, append = false) {
@@ -661,9 +660,9 @@ function renderTrendingShelf(candidates, append = false) {
         displayedTrendingIds.add(String(candidate.id));
         const card = document.createElement('article');
         card.dataset.tmdbId = String(candidate.id);
-        card.className = 'overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950';
+        card.className = 'min-w-0 overflow-hidden rounded-xl md:border md:border-slate-200 md:bg-slate-50 dark:md:border-slate-800 dark:md:bg-slate-950';
         const posterFrame = document.createElement('div');
-        posterFrame.className = 'relative aspect-[2/3] cursor-pointer';
+        posterFrame.className = 'relative aspect-[2/3] cursor-pointer overflow-hidden rounded-xl md:rounded-none';
         posterFrame.addEventListener('click', () => openDetailPreview(candidate));
         if (candidate.poster) {
             const poster = document.createElement('img');
@@ -682,17 +681,17 @@ function renderTrendingShelf(candidates, append = false) {
         const candidatePlatform = candidate.platform || '…';
         platformBadge.dataset.platformBadge = 'true';
         platformBadge.textContent = candidatePlatform;
-        platformBadge.className = `absolute top-2 right-2 max-w-[85%] truncate rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase text-white shadow-md ${candidate.platform ? getPlatformBadgeClass(candidatePlatform) : 'bg-slate-700/70'}`;
+        platformBadge.className = `absolute top-2 right-2 max-w-[calc(100%-3rem)] truncate rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase text-white shadow-md ${candidate.platform ? getPlatformBadgeClass(candidatePlatform) : 'bg-slate-700/70'}`;
         if (!(candidate.platforms || []).length && (candidate.freePlatforms || []).length) {
             platformBadge.textContent = `🆓 ${candidate.platform || `Free: ${candidate.freePlatforms[0]}`}`;
-            platformBadge.className = 'absolute right-2 top-2 max-w-[85%] truncate rounded-full bg-emerald-600 px-2 py-0.5 text-[9px] font-extrabold uppercase text-white shadow-md';
+            platformBadge.className = 'absolute top-2 right-2 max-w-[calc(100%-3rem)] truncate rounded-full bg-emerald-600 px-2 py-0.5 text-[9px] font-extrabold uppercase text-white shadow-md';
         }
         posterFrame.appendChild(platformBadge);
         const dismiss = document.createElement('button');
         dismiss.type = 'button';
         dismiss.textContent = '✕';
         dismiss.setAttribute('aria-label', `Hide ${candidate.title}`);
-        dismiss.className = 'absolute left-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-slate-950/70 text-xs text-white/80 hover:bg-rose-600';
+        dismiss.className = 'absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-slate-950/70 text-xs text-white/80 hover:bg-rose-600';
         dismiss.addEventListener('click', event => {
             event.stopPropagation();
             dismissRecommendation(candidate.id, candidate.title, candidate.mediaType, candidate.year);
@@ -701,20 +700,18 @@ function renderTrendingShelf(candidates, append = false) {
         card.appendChild(posterFrame);
 
         const body = document.createElement('div');
-        body.className = 'p-2';
+        body.className = 'py-2 md:px-2';
         const title = document.createElement('h3');
         title.textContent = candidate.title;
         title.title = candidate.title;
         title.className = 'truncate text-xs font-bold text-slate-900 dark:text-slate-100';
-        const type = document.createElement('span');
-        type.textContent = candidate.mediaType === 'tv' ? '📺 TV Show' : '🎬 Movie';
-        type.className = 'mt-1 inline-flex rounded-full bg-sky-100 dark:bg-sky-950 px-2 py-0.5 text-[9px] font-bold text-sky-700 dark:text-sky-300';
+        const type = candidate.mediaType === 'tv' ? 'TV' : 'Movie';
         const metadata = document.createElement('p');
-        metadata.textContent = `${candidate.year} · ⭐ ${candidate.rating}`;
-        metadata.className = 'mt-1 text-[10px] text-slate-500 dark:text-slate-400';
+        metadata.textContent = `${candidate.year} • ${type} • ⭐ ${candidate.rating}`;
+        metadata.className = 'mt-1 truncate text-[10px] text-slate-500 dark:text-slate-400';
         const add = document.createElement('button');
         add.type = 'button';
-        add.className = 'absolute bottom-2 right-2 flex h-10 w-10 items-center justify-center rounded-full bg-sky-500 text-lg font-bold text-white shadow-lg hover:bg-sky-600 disabled:opacity-80';
+        add.className = 'absolute bottom-2 right-2 flex h-8 w-8 items-center justify-center rounded-full bg-sky-500 text-lg font-bold text-white shadow-lg hover:bg-sky-600 disabled:opacity-80';
         const saved = isAlreadyInWatchlist(candidate);
         add.textContent = saved ? '✓' : '+';
         add.setAttribute('aria-label', saved ? 'Already saved' : `Add ${candidate.title} to watchlist`);
@@ -732,7 +729,7 @@ function renderTrendingShelf(candidates, append = false) {
             }
         });
         posterFrame.appendChild(add);
-        body.append(title, type, metadata);
+        body.append(title, metadata);
         card.appendChild(body);
         shelf.appendChild(card);
     });

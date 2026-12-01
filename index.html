@@ -2,17 +2,29 @@
 <html lang="en" class="dark">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <link rel="manifest" href="manifest.json">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Watchlist">
-    <title>Watchlist Studio v2.22.0</title>
+    <title>Watchlist Studio v2.22.1</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
-        tailwind.config = { darkMode: 'class' }
+        tailwind.config = {
+            darkMode: 'class',
+            theme: { extend: { opacity: { 15: '0.15', 85: '0.85' } } }
+        }
     </script>
     <style>
+        html, body { overflow-x: hidden; overscroll-behavior-y: contain; }
+        /* Keep the viewport as the sticky header's scroll container. */
+        body:not(.overflow-hidden) { overflow-x: visible; }
+        button, a, select, input { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+        .no-scrollbar { scrollbar-width: none; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        @media (max-width: 767px) {
+            body :is(input, textarea, select) { font-size: 16px; }
+        }
         .badge-netflix { background-color: #ef4444; }
         .badge-prime { background-color: #0284c7; }
         .badge-hotstar { background-color: #0d9488; }
@@ -33,7 +45,10 @@
         .quick-filter-pill, .option-chip { flex: 0 0 auto; border: 1px solid rgb(203 213 225); border-radius: 9999px; padding: .375rem .625rem; font-size: .75rem; font-weight: 700; white-space: nowrap; transition: background-color .15s, color .15s, border-color .15s; }
         .dark .quick-filter-pill, .dark .option-chip { border-color: rgb(51 65 85); }
         .quick-filter-pill.active, .option-chip.active { background: #0ea5e9; border-color: #0ea5e9; color: white; }
-        .discover-mode-chip { flex: 1 1 0; white-space: nowrap; }
+        .discover-mode-chip { flex: 1 0 auto; }
+        .profile-option span { display: flex; min-height: 2.25rem; align-items: center; }
+        .profile-option input:checked + span { background: #0ea5e9; border-color: #0ea5e9; color: white; }
+        .profile-option input:focus-visible + span { outline: 2px solid #0ea5e9; outline-offset: 2px; }
     </style>
 </head>
 <body class="bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 min-h-screen p-4 md:p-8 max-w-7xl mx-auto transition-colors duration-200">
@@ -69,8 +84,8 @@
     </div>
 
     <!-- Main Dashboard -->
-    <div id="appDashboard" class="hidden pb-24 md:pb-8">
-        <header class="relative mb-4 flex h-14 items-center justify-between border-b border-slate-200 dark:border-slate-800">
+    <div id="appDashboard" class="hidden pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-8">
+        <header class="sticky top-0 z-30 mb-4 flex h-[calc(3.5rem+env(safe-area-inset-top))] items-center justify-between border-b border-slate-200 bg-slate-100/85 pt-[env(safe-area-inset-top)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/85">
             <h1 class="text-lg font-bold tracking-tight text-slate-900 dark:text-white">🍿 Watchlist</h1>
             <nav class="absolute left-1/2 hidden -translate-x-1/2 items-center gap-1 md:flex" aria-label="Main navigation">
                 <button id="navLibraryBtn" type="button" onclick="switchView('library')" class="rounded-lg px-3 py-2 text-sm font-semibold transition-colors">My Library</button>
@@ -84,7 +99,7 @@
         <div id="accountMenuModal" data-modal-lock class="hidden fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/40 p-0 md:items-start md:justify-end md:bg-transparent md:p-4" role="dialog" aria-modal="true" aria-labelledby="accountMenuTitle">
             <button type="button" class="absolute inset-0 h-full w-full" aria-label="Close account menu" onclick="toggleAccountMenu(false)"></button>
             <div class="relative z-10 mt-auto flex max-h-[75vh] w-full min-h-0 flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 md:mt-14 md:max-h-[85vh] md:w-72 md:max-w-lg md:rounded-2xl">
-                <div class="shrink-0 px-4 pt-2 md:pt-3"><div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div><div class="flex items-center justify-between"><h2 id="accountMenuTitle" class="text-base font-bold">Account</h2><button type="button" aria-label="Close account menu" onclick="toggleAccountMenu(false)" class="flex h-11 w-11 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">✕</button></div></div>
+                <div class="shrink-0 px-4 pt-2 md:pt-3"><div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div><div class="flex items-center justify-between"><h2 id="accountMenuTitle" class="text-base font-bold">Account</h2><button type="button" aria-label="Close account menu" onclick="toggleAccountMenu(false)" class="w-9 h-9 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></div>
                 <div class="min-h-0 flex-1 overflow-y-auto p-4">
                 <span id="userNameDisplay" class="hidden"></span>
                 <button id="openProfileBtn" type="button" class="w-full rounded-xl px-3 py-3 text-left text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800">Profile &amp; Preferences</button>
@@ -94,18 +109,18 @@
                 <a href="https://github.com/shanalpersonal-afk/watchlist-manager/issues/new?title=Watchlist+Studio+Feedback" target="_blank" rel="noopener noreferrer" class="block w-full rounded-xl px-3 py-3 text-left text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800">💬 Send Feedback</a>
                 <button id="signOutBtn" type="button" class="w-full rounded-xl px-3 py-3 text-left text-sm font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950">Sign Out</button>
                 </div>
-                <div class="shrink-0 border-t border-slate-200 p-3 dark:border-slate-800"><button type="button" onclick="toggleAccountMenu(false)" class="w-full rounded-xl bg-sky-500 py-3 font-bold text-white">Done</button></div>
+                <div class="shrink-0 border-t border-slate-200 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-800"><button type="button" onclick="toggleAccountMenu(false)" class="w-full rounded-xl bg-sky-500 py-3 font-bold text-white">Done</button></div>
             </div>
         </div>
 
         <section id="libraryView" class="space-y-4">
-            <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-sm">
+            <div class="rounded-xl border-0 bg-transparent p-0 md:border md:border-slate-200 md:bg-white md:p-4 md:shadow-sm dark:md:border-slate-800 dark:md:bg-slate-900">
                 <div class="flex items-center justify-between gap-2">
                     <label for="activeListSelect" class="sr-only">Active watchlist</label>
-                    <select id="activeListSelect" class="min-w-0 flex-1 truncate rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm font-semibold"></select>
-                    <button id="toggleSearchBtn" type="button" onclick="toggleSearchPanel()" aria-label="Search library" title="Search" aria-expanded="false" class="h-10 w-10 shrink-0 rounded-xl border border-slate-200 dark:border-slate-700 text-lg">🔍</button>
-                    <button id="toggleFilterDrawerBtn" type="button" onclick="toggleFilterDrawer()" aria-label="Filter library" title="Filters" aria-expanded="false" class="relative h-10 w-10 shrink-0 rounded-xl border border-slate-200 dark:border-slate-700 text-lg">🎛️<span id="libraryFilterDot" class="hidden absolute right-1 top-1 h-2 w-2 rounded-full bg-sky-500"></span></button>
-                    <button id="pickTonightBtn" type="button" title="Pick Tonight" aria-label="Pick Tonight" class="bg-gradient-to-r from-sky-500 to-indigo-500 text-white font-bold text-xs px-3.5 py-2 min-h-11 rounded-xl shadow-sm flex items-center gap-1.5 hover:opacity-95 active:scale-95 transition-all whitespace-nowrap">🎲 <span>Pick Tonight</span></button>
+                    <select id="activeListSelect" class="min-w-0 flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2 py-2 font-semibold sm:px-3 text-base md:text-sm"></select>
+                    <button id="toggleSearchBtn" type="button" onclick="toggleSearchPanel()" aria-label="Search library" title="Search" aria-expanded="false" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg></button>
+                    <button id="toggleFilterDrawerBtn" type="button" onclick="toggleFilterDrawer()" aria-label="Filter library" title="Filters" aria-expanded="false" class="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h4m4 0h8M4 17h8m4 0h4"/><circle cx="10" cy="7" r="2"/><circle cx="14" cy="17" r="2"/></svg><span id="libraryFilterDot" class="hidden absolute right-1 top-1 h-2 w-2 rounded-full bg-sky-500"></span></button>
+                    <button id="pickTonightBtn" type="button" title="Pick Tonight" aria-label="Pick Tonight" class="bg-gradient-to-r from-sky-500 to-indigo-500 text-white font-bold text-xs px-3.5 py-2 min-h-11 rounded-xl shadow-sm flex items-center gap-1.5 hover:opacity-95 active:scale-95 transition-all shrink-0 whitespace-nowrap">🎲 <span class="hidden sm:inline">Pick Tonight</span><span class="sm:hidden">Pick</span></button>
                 </div>
                 <div id="sharedListBanner" class="hidden mt-2 flex items-center gap-2 overflow-hidden rounded-lg bg-sky-50 px-2 py-1.5 dark:bg-sky-950/40">
                     <p id="sharedListBannerText" class="min-w-0 flex-1 truncate text-xs font-semibold text-sky-800 dark:text-sky-200"></p>
@@ -114,7 +129,7 @@
                 </div>
 
                 <div id="searchBarPanel" class="hidden mt-3 flex max-w-lg items-center gap-2">
-                    <input type="text" id="searchQuery" placeholder="Search your library..." oninput="renderWatchlist()" class="min-w-0 flex-1 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-3 py-2 text-sm">
+                    <input type="text" id="searchQuery" placeholder="Search your library..." oninput="renderWatchlist()" class="min-w-0 flex-1 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-3 py-2 text-base md:text-sm">
                     <button id="clearLibrarySearchBtn" type="button" aria-label="Clear library search" class="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-bold hover:border-sky-400">✕</button>
                 </div>
 
@@ -123,7 +138,7 @@
                     <div class="relative z-10 mt-auto flex max-h-[75vh] w-full min-h-0 flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 md:my-auto md:max-h-[85vh] md:max-w-lg md:rounded-2xl">
                         <div class="shrink-0 px-4 pt-2 md:pt-4">
                             <div class="mb-2 h-1 w-10 rounded-full bg-slate-400/50 mx-auto md:hidden"></div>
-                            <div class="flex items-center justify-between"><h2 id="filterSheetTitle" class="text-base font-extrabold">Filter &amp; Sort</h2><button type="button" aria-label="Close filters" class="flex h-11 w-11 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800" onclick="toggleFilterDrawer()">✕</button></div>
+                            <div class="flex items-center justify-between"><h2 id="filterSheetTitle" class="text-base font-extrabold">Filter &amp; Sort</h2><button type="button" aria-label="Close filters" class="w-9 h-9 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0" onclick="toggleFilterDrawer()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
                         </div>
                         <div class="min-h-0 flex-1 overflow-y-auto p-4">
                         <div class="grid gap-4 sm:grid-cols-2">
@@ -133,12 +148,12 @@
                             <div><label class="mb-2 block text-[10px] uppercase text-slate-500 dark:text-slate-400">Languages</label><div id="filterLanguageOptions"></div></div>
                             <div>
                                 <label class="mb-2 block text-[10px] uppercase text-slate-500 dark:text-slate-400">Group By</label>
-                                <input id="groupBySelect" type="hidden" value="none">
+                                <input id="groupBySelect" type="hidden" value="none" class="text-base md:text-sm">
                                 <div id="groupByOptions" class="flex flex-wrap gap-1.5"></div>
                             </div>
                             <div>
                                 <label class="mb-2 block text-[10px] uppercase text-slate-500 dark:text-slate-400">Sort By</label>
-                                <input id="sortBy" type="hidden" value="default">
+                                <input id="sortBy" type="hidden" value="default" class="text-base md:text-sm">
                                 <div id="sortByOptions" class="flex flex-wrap gap-1.5"></div>
                             </div>
                         </div>
@@ -146,10 +161,10 @@
                             <button id="watchableNowBtn" type="button" onclick="toggleWatchableNow()" aria-pressed="false" class="rounded-full border border-emerald-300 px-3 py-2 text-xs font-bold text-emerald-700 dark:border-emerald-800 dark:text-emerald-300">✓ Watchable Now</button>
                             <button id="toggleManageBtn" type="button" onclick="toggleManageMode()" aria-pressed="false" class="rounded-full border border-slate-300 px-3 py-2 text-xs font-bold dark:border-slate-700">☑️ Manage / Batch Delete</button>
                         </div>
-                        <label class="mt-3 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300"><input id="tuckWatchedToggle" type="checkbox" checked onchange="saveGroupingPreferencesAndRender()" class="accent-sky-500">Tuck Watched at bottom</label>
+                        <label class="mt-3 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300"><input id="tuckWatchedToggle" type="checkbox" checked onchange="saveGroupingPreferencesAndRender()" class="accent-sky-500 text-base md:text-sm">Tuck Watched at bottom</label>
                         <button id="openSharedListsBtn" type="button" class="mt-3 text-left text-xs font-semibold text-sky-600 dark:text-sky-400">👥 Share / Join Lists</button>
                         </div>
-                        <div class="shrink-0 border-t border-slate-200 p-3 dark:border-slate-800">
+                        <div class="shrink-0 border-t border-slate-200 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-800">
                             <button type="button" onclick="clearAllLibraryFilters()" class="mb-2 w-full text-xs font-semibold text-slate-500">Clear All Filters</button>
                             <button type="button" onclick="toggleFilterDrawer()" class="w-full rounded-xl bg-sky-500 py-3 font-bold text-white">Done</button>
                         </div>
@@ -159,7 +174,7 @@
 
             <div id="batchActionsBar" class="hidden flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
                 <label class="flex items-center gap-2 text-sm font-semibold">
-                    <input id="selectAllCheckbox" type="checkbox" onchange="toggleSelectAll(this.checked)" class="accent-sky-500">
+                    <input id="selectAllCheckbox" type="checkbox" onchange="toggleSelectAll(this.checked)" class="accent-sky-500 text-base md:text-sm">
                     Select All
                 </label>
                 <span id="selectedCount" class="text-xs text-slate-500 dark:text-slate-400">0 selected</span>
@@ -171,10 +186,10 @@
         </section>
 
         <section id="addView" class="hidden space-y-4">
-            <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm">
+            <div class="rounded-xl border-0 bg-transparent p-0 md:border md:border-slate-200 md:bg-white md:p-4 md:shadow-sm dark:md:border-slate-800 dark:md:bg-slate-900">
                 <div class="flex flex-col gap-2">
                     <div class="relative min-w-0 flex-1">
-                        <input id="candidateSearchInput" type="text" placeholder="Search movies and shows" class="min-h-[44px] w-full rounded-xl border border-slate-300 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-4 py-2 pr-12 text-sm">
+                        <input id="candidateSearchInput" type="text" placeholder="Search movies and shows" class="min-h-[44px] w-full rounded-xl border border-slate-300 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-4 py-2 pr-12 text-base md:text-sm">
                         <span id="candidateSearchSpinner" class="hidden absolute right-10 top-1/2 -translate-y-1/2 animate-spin text-sky-500" aria-label="Searching">◌</span>
                         <button id="clearCandidateSearchBtn" type="button" aria-label="Clear title search" class="hidden absolute right-2 top-1/2 -translate-y-1/2 rounded-full px-2 py-1 text-xs text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800">✕</button>
                     </div>
@@ -183,22 +198,22 @@
                 <div id="candidateResults" class="mt-4 space-y-3" aria-live="polite"></div>
             </div>
 
-            <div class="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm">
+            <div class="rounded-xl border-0 bg-transparent p-0 md:border md:border-slate-200 md:bg-white md:p-4 md:shadow-sm dark:md:border-slate-800 dark:md:bg-slate-900">
                 <details id="trendingPanel" open>
                     <summary class="cursor-pointer text-sm font-bold text-slate-800 dark:text-slate-100" id="trendingRegionHeading">🔥 Trending &amp; Discover</summary>
                     <div class="mt-4 space-y-4">
-                        <div id="discoverPresets" class="flex flex-wrap items-center gap-1.5">
+                        <div id="discoverPresets" class="flex items-center gap-2 overflow-x-auto no-scrollbar whitespace-nowrap py-1">
                             <button type="button" data-discover-preset="fresh" class="discover-mode-chip rounded-full px-2.5 py-1.5 text-xs font-semibold">🔥 Trending</button>
                             <button type="button" data-discover-preset="profile" class="discover-mode-chip rounded-full px-2.5 py-1.5 text-xs font-semibold">🎯 Because You Watched</button>
                             <button id="aiPicksChip" type="button" data-discover-mode="ai" class="discover-mode-chip rounded-full px-2.5 py-1.5 text-xs font-semibold">🤖 AI Picks</button>
                             <button id="openTrendingFiltersBtn" type="button" data-discover-mode="custom" class="discover-mode-chip rounded-full px-2.5 py-1.5 text-xs font-semibold">🎛️ Filter</button>
                         </div>
-                        <div id="aiMoodBar" class="hidden flex items-center gap-2"><input id="aiMoodInput" type="text" maxlength="200" placeholder="Optional mood (e.g. Hindi thriller with a twist)..." class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"><button id="refreshAiPicksBtn" type="button" aria-label="Refresh AI Picks" title="Get fresh AI Picks" class="shrink-0 rounded-lg border border-slate-300 px-2 py-2 text-xs dark:border-slate-700">↻</button><button id="askAiBtn" type="button" class="shrink-0 rounded-lg bg-sky-500 px-3 py-2 text-xs font-bold text-white hover:bg-sky-600">✨ Ask AI</button></div>
+                        <div id="aiMoodBar" class="hidden flex items-center gap-2"><input id="aiMoodInput" type="text" maxlength="200" placeholder="Optional mood (e.g. Hindi thriller with a twist)..." class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-950 text-base md:text-sm"><button id="refreshAiPicksBtn" type="button" aria-label="Refresh AI Picks" title="Get fresh AI Picks" class="shrink-0 rounded-lg border border-slate-300 px-2 py-2 text-xs dark:border-slate-700">↻</button><button id="askAiBtn" type="button" class="shrink-0 rounded-lg bg-sky-500 px-3 py-2 text-xs font-bold text-white hover:bg-sky-600">✨ Ask AI</button></div>
                         <p id="discoverFreshnessNote" class="hidden text-[11px] text-slate-500 dark:text-slate-400" aria-live="polite"></p>
                         <div id="discoverActiveSummary" class="hidden flex min-w-0 items-center gap-1.5 truncate text-[11px] text-slate-500 dark:text-slate-400" aria-live="polite"><span class="shrink-0">Active:</span><span id="discoverActiveSummaryText" class="min-w-0 flex-1 truncate"></span><button id="clearDiscoverFiltersBtn" type="button" class="shrink-0 font-semibold text-sky-600 underline underline-offset-2 dark:text-sky-400">Clear</button></div>
-                        <select id="trendingType" class="hidden"><option value="All">All</option><option value="movie">Movies</option><option value="tv">TV Shows</option></select>
-                        <select id="trendingFreshness" class="hidden"><option value="6m" selected>Last 6 Months</option><option value="all">All-Time Popular</option></select>
-                        <select id="trendingSort" class="hidden"><option value="popularity" selected>Trending / Popular</option><option value="newest">Newest First</option></select>
+                        <select id="trendingType" class="hidden text-base md:text-sm"><option value="All">All</option><option value="movie">Movies</option><option value="tv">TV Shows</option></select>
+                        <select id="trendingFreshness" class="hidden text-base md:text-sm"><option value="6m" selected>Last 6 Months</option><option value="all">All-Time Popular</option></select>
+                        <select id="trendingSort" class="hidden text-base md:text-sm"><option value="popularity" selected>Trending / Popular</option><option value="newest">Newest First</option></select>
                         <button id="loadTrendingBtn" type="button" onclick="resetTrendingDiscover()" class="hidden">Discover</button>
                         <div id="trendingShelf" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3" aria-live="polite"></div>
                         <button id="loadMoreTrendingBtn" type="button" onclick="loadMoreTrending()" class="hidden mx-auto rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-xs font-bold hover:border-sky-400">Load More</button>
@@ -210,7 +225,7 @@
         <div id="discoverFilterSheet" data-modal-lock class="hidden fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 md:items-center md:p-4" role="dialog" aria-modal="true" aria-labelledby="trendingFiltersTitle">
             <button id="closeTrendingFiltersBackdrop" type="button" class="absolute inset-0 h-full w-full cursor-default" aria-label="Close discovery filters"></button>
             <div class="relative z-10 mt-auto flex max-h-[75vh] w-full min-h-0 flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 md:my-auto md:max-h-[85vh] md:max-w-lg md:rounded-2xl">
-                <div class="shrink-0 px-4 pt-2 md:pt-4"><div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div><div class="flex items-center justify-between"><h2 id="trendingFiltersTitle" class="text-base font-extrabold">🎛️ Discover Filters</h2><button id="closeTrendingFiltersBtn" type="button" aria-label="Close discovery filters" class="flex h-11 w-11 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">✕</button></div></div>
+                <div class="shrink-0 px-4 pt-2 md:pt-4"><div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div><div class="flex items-center justify-between"><h2 id="trendingFiltersTitle" class="text-base font-extrabold">🎛️ Discover Filters</h2><button id="closeTrendingFiltersBtn" type="button" aria-label="Close discovery filters" class="w-9 h-9 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></div>
                 <div class="min-h-0 flex-1 overflow-y-auto p-4">
                 <div class="grid gap-4 sm:grid-cols-2">
                     <div><p class="mb-2 text-[10px] font-bold uppercase text-slate-500">Type</p><div id="trendingTypeOptions" class="flex flex-wrap gap-1.5"></div></div>
@@ -221,41 +236,41 @@
                     <div><p class="mb-2 text-[10px] font-bold uppercase text-slate-500">Sort</p><div id="trendingSortOptions" class="flex flex-wrap gap-1.5"></div></div>
                 </div>
                 </div>
-                <div class="shrink-0 border-t border-slate-200 p-3 dark:border-slate-800"><button id="doneTrendingFiltersBtn" type="button" class="w-full rounded-xl bg-sky-500 py-3 font-bold text-white">Apply Filters</button></div>
+                <div class="shrink-0 border-t border-slate-200 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-800"><button id="doneTrendingFiltersBtn" type="button" class="w-full rounded-xl bg-sky-500 py-3 font-bold text-white">Apply Filters</button></div>
             </div>
         </div>
 
         <div id="bulkUploadModal" data-modal-lock class="hidden fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 md:items-center md:p-4" role="dialog" aria-modal="true" aria-labelledby="bulkUploadTitle">
             <button id="closeBulkUploadBackdrop" type="button" class="absolute inset-0 h-full w-full cursor-default" aria-label="Close paste list"></button>
             <div class="relative z-10 mt-auto flex max-h-[75vh] w-full min-h-0 flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 md:my-auto md:max-h-[85vh] md:max-w-lg md:rounded-2xl">
-                <div class="shrink-0 px-4 pt-2 md:pt-4"><div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div><div class="flex items-center justify-between"><h2 id="bulkUploadTitle" class="text-base font-extrabold">📋 Paste List / Caption</h2><button id="closeBulkUploadBtn" type="button" aria-label="Close paste list" class="flex h-11 w-11 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">✕</button></div>
+                <div class="shrink-0 px-4 pt-2 md:pt-4"><div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div><div class="flex items-center justify-between"><h2 id="bulkUploadTitle" class="text-base font-extrabold">📋 Paste List / Caption</h2><button id="closeBulkUploadBtn" type="button" aria-label="Close paste list" class="w-9 h-9 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
                 </div>
                 <div class="min-h-0 flex-1 overflow-y-auto p-4">
                     <label for="bulkTitles" class="block text-xs text-slate-500 dark:text-slate-400">Enter one title per line, or paste a messy social media caption or list.</label>
-                    <textarea id="bulkTitles" rows="5" placeholder="Inception&#10;The Matrix&#10;Sacred Games&#10;&#10;Or paste an Instagram, YouTube, WhatsApp, or Reddit caption..." class="w-full rounded-lg border border-slate-300 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm"></textarea>
+                    <textarea id="bulkTitles" rows="5" placeholder="Inception&#10;The Matrix&#10;Sacred Games&#10;&#10;Or paste an Instagram, YouTube, WhatsApp, or Reddit caption..." class="w-full rounded-lg border border-slate-300 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-base md:text-sm"></textarea>
                     <div id="bulkProgressContainer" class="hidden space-y-1" aria-live="polite">
                         <div class="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"><div id="bulkProgressBar" class="h-full w-0 bg-sky-500 transition-all duration-200"></div></div>
                         <p id="bulkStatusText" class="text-xs text-slate-500 dark:text-slate-400"></p>
                     </div>
                     <div id="bulkReviewContainer" class="hidden space-y-3" aria-live="polite"></div>
                 </div>
-                <div class="shrink-0 border-t border-slate-200 p-3 dark:border-slate-800"><div class="grid gap-2"><button id="bulkUploadButton" type="button" onclick="bulkUploadItems()" class="w-full rounded-xl bg-sky-500 py-3 font-bold text-white hover:bg-sky-600">Upload Titles</button><button id="extractTitlesBtn" type="button" onclick="handleExtractSocialTitles()" class="w-full py-2 text-xs font-semibold text-sky-700 dark:text-sky-300">✨ Extract Titles</button></div></div>
+                <div class="shrink-0 border-t border-slate-200 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-800"><div class="grid gap-2"><button id="bulkUploadButton" type="button" onclick="bulkUploadItems()" class="w-full rounded-xl bg-sky-500 py-3 font-bold text-white hover:bg-sky-600">Upload Titles</button><button id="extractTitlesBtn" type="button" onclick="handleExtractSocialTitles()" class="w-full py-2 text-xs font-semibold text-sky-700 dark:text-sky-300">✨ Extract Titles</button></div></div>
             </div>
         </div>
 
         <div id="sharedListModal" data-modal-lock class="hidden fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 md:items-center md:p-4" role="dialog" aria-modal="true" aria-labelledby="sharedListTitle">
             <div class="relative z-10 mt-auto flex max-h-[75vh] w-full min-h-0 flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 md:my-auto md:max-h-[85vh] md:max-w-lg md:rounded-2xl">
-                <div class="shrink-0 px-4 pt-2 md:pt-4"><div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div><div class="flex items-center justify-between"><h2 id="sharedListTitle" class="text-base font-extrabold">👥 Shared Lists</h2><button id="closeSharedListsBtn" type="button" aria-label="Close shared lists" class="flex h-11 w-11 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">✕</button></div></div>
+                <div class="shrink-0 px-4 pt-2 md:pt-4"><div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div><div class="flex items-center justify-between"><h2 id="sharedListTitle" class="text-base font-extrabold">👥 Shared Lists</h2><button id="closeSharedListsBtn" type="button" aria-label="Close shared lists" class="w-9 h-9 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></div>
                 <div class="min-h-0 flex-1 overflow-y-auto p-4">
                 <div class="grid gap-3 sm:grid-cols-2">
                     <form id="createSharedListForm" class="space-y-2 rounded-xl border border-slate-200 dark:border-slate-800 p-3">
                         <label for="newSharedListName" class="block text-xs font-bold">Create Shared List</label>
-                        <input id="newSharedListName" type="text" maxlength="60" placeholder="Family watchlist" class="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm">
+                        <input id="newSharedListName" type="text" maxlength="60" placeholder="Family watchlist" class="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-base md:text-sm">
                         <button id="createSharedListBtn" type="button" class="rounded-lg bg-sky-500 px-3 py-2 text-xs font-bold text-white hover:bg-sky-600">Create</button>
                     </form>
                     <form id="joinSharedListForm" class="space-y-2 rounded-xl border border-slate-200 dark:border-slate-800 p-3">
                         <label for="joinInviteCodeInput" class="block text-xs font-bold">Join by Invite Code</label>
-                        <input id="joinInviteCodeInput" type="text" maxlength="6" pattern="[A-Za-z0-9]{6}" autocomplete="off" placeholder="ABC123" class="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm uppercase">
+                        <input id="joinInviteCodeInput" type="text" maxlength="6" pattern="[A-Za-z0-9]{6}" autocomplete="off" placeholder="ABC123" class="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 py-2 uppercase text-base md:text-sm">
                         <button id="joinSharedListBtn" type="button" class="rounded-lg border border-sky-300 dark:border-sky-800 px-3 py-2 text-xs font-bold text-sky-700 dark:text-sky-300 hover:border-sky-500">Join</button>
                     </form>
                 </div>
@@ -265,22 +280,22 @@
                     <div id="sharedListsContainer" class="mt-2 space-y-2"></div>
                 </div>
                 </div>
-                <div class="shrink-0 border-t border-slate-200 p-3 dark:border-slate-800"><button type="button" onclick="closeSharedListsModal()" class="w-full rounded-xl bg-sky-500 py-3 font-bold text-white">Done</button></div>
+                <div class="shrink-0 border-t border-slate-200 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-800"><button type="button" onclick="closeSharedListsModal()" class="w-full rounded-xl bg-sky-500 py-3 font-bold text-white">Done</button></div>
             </div>
         </div>
 
     <div id="sharedListConfirmModal" data-modal-lock class="hidden fixed inset-0 z-[60] flex items-end justify-center bg-slate-950/60 p-0 md:items-center md:p-4" role="dialog" aria-modal="true" aria-labelledby="sharedListConfirmTitle">
         <button type="button" class="absolute inset-0 h-full w-full" aria-label="Close confirmation" onclick="closeSharedListConfirmModal()"></button>
         <div class="relative z-10 mt-auto flex max-h-[75vh] w-full min-h-0 flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 md:my-auto md:max-h-[85vh] md:max-w-lg md:rounded-2xl">
-            <div class="shrink-0 px-4 pt-2 md:pt-4"><div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div><div class="flex items-center justify-between"><h2 id="sharedListConfirmTitle" class="text-base font-extrabold"></h2><button id="closeSharedListConfirmBtn" type="button" aria-label="Close confirmation" class="flex h-11 w-11 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">✕</button></div></div>
+            <div class="shrink-0 px-4 pt-2 md:pt-4"><div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div><div class="flex items-center justify-between"><h2 id="sharedListConfirmTitle" class="text-base font-extrabold"></h2><button id="closeSharedListConfirmBtn" type="button" aria-label="Close confirmation" class="w-9 h-9 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></div>
             <div class="min-h-0 flex-1 overflow-y-auto p-4"><p id="sharedListConfirmMessage" class="text-sm text-slate-500 dark:text-slate-400"></p></div>
-            <div class="shrink-0 border-t border-slate-200 p-3 dark:border-slate-800"><button id="confirmSharedListActionBtn" type="button" class="w-full rounded-xl bg-rose-600 py-3 font-bold text-white">Confirm</button><button id="cancelSharedListActionBtn" type="button" class="mt-1 w-full py-2 text-xs font-semibold text-slate-500">Cancel</button></div>
+            <div class="shrink-0 border-t border-slate-200 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-800"><button id="confirmSharedListActionBtn" type="button" class="w-full rounded-xl bg-rose-600 py-3 font-bold text-white">Confirm</button><button id="cancelSharedListActionBtn" type="button" class="mt-1 w-full py-2 text-xs font-semibold text-slate-500">Cancel</button></div>
             </div>
     </div>
 
         <footer class="mt-8 border-t border-slate-200 dark:border-slate-800 pt-3 text-center text-[10px] text-slate-400 dark:text-slate-500">
             <p>Streaming availability powered by TMDB &amp; JustWatch.</p>
-            <p class="mt-1">v2.22.0</p>
+            <p class="mt-1">v2.22.1</p>
             <details class="mx-auto mt-2 max-w-md text-left text-xs text-slate-500 dark:text-slate-400">
                 <summary class="cursor-pointer text-center">📱 How to Install as App</summary>
                 <ul class="mt-2 space-y-1">
@@ -290,10 +305,10 @@
                 </ul>
             </details>
         </footer>
-        <nav id="mobileBottomNav" class="md:hidden fixed bottom-0 inset-x-0 z-40 grid grid-cols-3 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-950/95 px-2 pb-[env(safe-area-inset-bottom)] pt-2 shadow-lg backdrop-blur" aria-label="Mobile navigation">
-            <button id="mobileNavLibraryBtn" type="button" onclick="switchView('library')" class="rounded-xl px-2 py-2 text-xs font-bold">📚 Library</button>
-            <button id="mobileNavAddBtn" type="button" onclick="switchView('add')" class="rounded-xl px-2 py-2 text-xs font-bold">➕ Add</button>
-            <button id="mobileNavSharedBtn" type="button" class="rounded-xl px-2 py-2 text-xs font-bold">👥 Shared</button>
+        <nav id="mobileBottomNav" class="md:hidden fixed bottom-0 inset-x-0 z-40 grid grid-cols-3 gap-1 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-950/95 px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 shadow-lg backdrop-blur" aria-label="Mobile navigation">
+            <button id="mobileNavLibraryBtn" type="button" onclick="switchView('library')" class="flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-bold"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="16" rx="1"/><path d="m17 5 4 14"/></svg> Library</button>
+            <button id="mobileNavAddBtn" type="button" onclick="switchView('add')" class="flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-bold"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8m-4-4h8"/></svg> Add</button>
+            <button id="mobileNavSharedBtn" type="button" class="flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-bold"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m2-15a3 3 0 0 1 0 6m4 9v-2a4 4 0 0 0-3-3.9"/></svg> Shared</button>
         </nav>
     </div>
 
@@ -302,7 +317,7 @@
         <div class="relative z-10 mt-auto flex max-h-[82vh] w-full md:max-w-lg md:max-h-[85vh] min-h-0 flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 md:my-auto md:rounded-2xl">
             <div class="shrink-0 px-4 pt-2 md:pt-4">
                 <div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div>
-                <div class="flex items-center justify-between"><h2 id="pickTonightTitle" class="text-base font-extrabold">🎲 What to Watch Tonight</h2><button id="closePickTonightBtn" type="button" aria-label="Close Pick Tonight" class="flex h-11 w-11 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">✕</button></div>
+                <div class="flex items-center justify-between"><h2 id="pickTonightTitle" class="text-base font-extrabold">🎲 What to Watch Tonight</h2><button id="closePickTonightBtn" type="button" aria-label="Close Pick Tonight" class="w-9 h-9 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
             </div>
             <div id="pickTonightBody" class="min-h-0 flex-1 space-y-5 overflow-y-auto p-4" aria-live="polite">
                 <section id="tonightWatchlistSection" class="hidden">
@@ -314,7 +329,7 @@
                     <div id="tonightFreshResults" class="grid grid-cols-1 gap-2"><p class="text-xs text-slate-500">Finding fresh picks…</p></div>
                 </section>
             </div>
-            <div class="shrink-0 border-t border-slate-200 p-3 dark:border-slate-800">
+            <div class="shrink-0 border-t border-slate-200 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-800">
                 <button id="rerollTonightBtn" type="button" class="w-full rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 py-3 font-bold text-white shadow-sm transition active:scale-[0.98]">🎲 Re-roll Picks</button>
             </div>
         </div>
@@ -323,7 +338,7 @@
     <div id="detailPreviewModal" data-modal-lock class="hidden fixed inset-0 z-[60] flex items-end justify-center bg-slate-950/60 p-0 md:items-center md:p-4" role="dialog" aria-modal="true" aria-labelledby="detailPreviewTitle">
         <button id="closeDetailPreviewBackdrop" type="button" class="absolute inset-0 h-full w-full cursor-default" aria-label="Close title preview"></button>
         <div class="relative z-10 mt-auto flex max-h-[75vh] w-full min-h-0 flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 md:my-auto md:max-h-[85vh] md:max-w-lg md:rounded-2xl">
-            <div class="shrink-0 px-4 pt-2 md:pt-4"><div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div><div class="flex items-center justify-between"><h2 class="text-base font-bold">Title Preview</h2><button id="closeDetailPreviewBtn" type="button" aria-label="Close preview" class="flex h-11 w-11 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">✕</button></div></div>
+            <div class="shrink-0 px-4 pt-2 md:pt-4"><div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div><div class="flex items-center justify-between"><h2 class="text-base font-bold">Title Preview</h2><button id="closeDetailPreviewBtn" type="button" aria-label="Close preview" class="w-9 h-9 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></div>
             <div class="min-h-0 flex-1 overflow-y-auto p-4">
             <div class="flex items-start gap-4">
                 <img id="detailPreviewPoster" alt="" class="hidden aspect-[2/3] w-24 shrink-0 rounded-xl object-cover sm:w-28">
@@ -338,7 +353,7 @@
             <p id="detailPreviewOverview" class="mt-4 whitespace-pre-line text-sm leading-relaxed text-slate-600 dark:text-slate-300"></p>
             <p id="detailPreviewAIReason" class="hidden mt-3 rounded-lg bg-sky-50 p-3 text-xs font-semibold leading-relaxed text-sky-800 dark:bg-sky-950/50 dark:text-sky-200"></p>
             </div>
-            <div class="shrink-0 border-t border-slate-200 p-3 dark:border-slate-800">
+            <div class="shrink-0 border-t border-slate-200 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-800">
             <div id="detailPreviewCandidateActions" class="grid grid-cols-2 gap-2">
             <button id="detailPreviewActionBtn" type="button" class="w-full rounded-xl bg-sky-500 py-3 text-sm font-bold text-white hover:bg-sky-600"></button>
             <button id="hideSuggestionBtn" type="button" class="rounded-xl border border-slate-300 py-3 text-sm font-semibold text-slate-600 hover:border-rose-400 hover:text-rose-600 dark:border-slate-700 dark:text-slate-300">Hide Suggestion</button>
@@ -354,72 +369,72 @@
             </div>
         </div>
     </div>
-    <div id="toastContainer" class="fixed bottom-20 md:bottom-6 right-4 z-50 flex max-w-[calc(100vw-2rem)] flex-col gap-2" aria-live="polite" aria-atomic="false"></div>
+    <div id="toastContainer" class="fixed bottom-[calc(4rem+max(0.75rem,env(safe-area-inset-bottom)))] md:bottom-6 right-4 z-50 flex max-w-[calc(100vw-2rem)] flex-col gap-2" aria-live="polite" aria-atomic="false"></div>
 
     <div id="profileModal" data-modal-lock class="hidden fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 md:items-center md:p-4" role="dialog" aria-modal="true" aria-labelledby="profileTitle">
         <button type="button" class="absolute inset-0 h-full w-full" aria-label="Close profile preferences" onclick="closeProfileModal()"></button>
         <div class="relative z-10 mt-auto flex max-h-[75vh] w-full min-h-0 flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 md:my-auto md:max-h-[85vh] md:max-w-lg md:rounded-2xl">
-            <div class="shrink-0 px-4 pt-2 md:pt-4"><div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div><div class="flex items-center justify-between"><h2 id="profileTitle" class="text-base font-extrabold">Profile &amp; Preferences</h2><button id="closeProfileBtn" type="button" aria-label="Close profile preferences" class="flex h-11 w-11 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">✕</button></div></div>
+            <div class="shrink-0 px-4 pt-2 md:pt-4"><div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div><div class="flex items-center justify-between"><h2 id="profileTitle" class="text-base font-extrabold">Profile &amp; Preferences</h2><button id="closeProfileBtn" type="button" aria-label="Close profile preferences" class="w-9 h-9 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></div>
             <div class="min-h-0 flex-1 overflow-y-auto p-4">
             <p class="text-xs text-slate-500 dark:text-slate-400">Choose your streaming services, preferred languages, and genres.</p>
             <label for="profileRegionSelect" class="mt-3 block text-sm font-semibold">Streaming Country / Region</label>
-            <select id="profileRegionSelect" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950">
+            <select id="profileRegionSelect" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950 text-base md:text-sm">
                 <option value="IN">🇮🇳 India (IN)</option>
                 <option value="US">🇺🇸 United States (US)</option>
                 <option value="CA">🇨🇦 Canada (CA)</option>
                 <option value="DE">🇩🇪 Germany (DE)</option>
             </select>
             <div class="mt-3 grid gap-4 text-sm sm:grid-cols-2">
-                <fieldset><legend class="mb-2 text-xs font-bold uppercase text-slate-500">My OTT Subscriptions</legend><div id="profileSubscriptionOptions" class="grid gap-2"></div></fieldset>
-                <fieldset><legend class="mb-2 text-xs font-bold uppercase text-slate-500">Preferred Languages</legend><div class="grid gap-2">
-                    <label class="flex items-center gap-2"><input type="checkbox" data-profile-group="languages" data-profile-value="en" class="accent-sky-500">English</label>
-                    <label class="flex items-center gap-2"><input type="checkbox" data-profile-group="languages" data-profile-value="hi" class="accent-sky-500">Hindi</label>
-                    <label class="flex items-center gap-2"><input type="checkbox" data-profile-group="languages" data-profile-value="ko" class="accent-sky-500">Korean</label>
-                    <label class="flex items-center gap-2"><input type="checkbox" data-profile-group="languages" data-profile-value="ta" class="accent-sky-500">Tamil</label>
-                    <label class="flex items-center gap-2"><input type="checkbox" data-profile-group="languages" data-profile-value="te" class="accent-sky-500">Telugu</label>
-                    <label class="flex items-center gap-2"><input type="checkbox" data-profile-group="languages" data-profile-value="ml" class="accent-sky-500">Malayalam</label>
-                    <label class="flex items-center gap-2"><input type="checkbox" data-profile-group="languages" data-profile-value="kn" class="accent-sky-500">Kannada</label>
-                    <label class="flex items-center gap-2"><input type="checkbox" data-profile-group="languages" data-profile-value="ja" class="accent-sky-500">Japanese</label>
-                    <label class="flex items-center gap-2"><input type="checkbox" data-profile-group="languages" data-profile-value="es" class="accent-sky-500">Spanish</label>
-                    <label class="flex items-center gap-2"><input type="checkbox" data-profile-group="languages" data-profile-value="fr" class="accent-sky-500">French</label>
+                <fieldset><legend class="mb-2 text-xs font-bold uppercase text-slate-500">My OTT Subscriptions</legend><div id="profileSubscriptionOptions" class="flex flex-wrap gap-2"></div></fieldset>
+                <fieldset><legend class="mb-2 text-xs font-bold uppercase text-slate-500">Preferred Languages</legend><div class="flex flex-wrap gap-2">
+                    <label class="profile-option cursor-pointer"><input type="checkbox" data-profile-group="languages" data-profile-value="en" class="sr-only text-base md:text-sm"><span class="option-chip">English</span></label>
+                    <label class="profile-option cursor-pointer"><input type="checkbox" data-profile-group="languages" data-profile-value="hi" class="sr-only text-base md:text-sm"><span class="option-chip">Hindi</span></label>
+                    <label class="profile-option cursor-pointer"><input type="checkbox" data-profile-group="languages" data-profile-value="ko" class="sr-only text-base md:text-sm"><span class="option-chip">Korean</span></label>
+                    <label class="profile-option cursor-pointer"><input type="checkbox" data-profile-group="languages" data-profile-value="ta" class="sr-only text-base md:text-sm"><span class="option-chip">Tamil</span></label>
+                    <label class="profile-option cursor-pointer"><input type="checkbox" data-profile-group="languages" data-profile-value="te" class="sr-only text-base md:text-sm"><span class="option-chip">Telugu</span></label>
+                    <label class="profile-option cursor-pointer"><input type="checkbox" data-profile-group="languages" data-profile-value="ml" class="sr-only text-base md:text-sm"><span class="option-chip">Malayalam</span></label>
+                    <label class="profile-option cursor-pointer"><input type="checkbox" data-profile-group="languages" data-profile-value="kn" class="sr-only text-base md:text-sm"><span class="option-chip">Kannada</span></label>
+                    <label class="profile-option cursor-pointer"><input type="checkbox" data-profile-group="languages" data-profile-value="ja" class="sr-only text-base md:text-sm"><span class="option-chip">Japanese</span></label>
+                    <label class="profile-option cursor-pointer"><input type="checkbox" data-profile-group="languages" data-profile-value="es" class="sr-only text-base md:text-sm"><span class="option-chip">Spanish</span></label>
+                    <label class="profile-option cursor-pointer"><input type="checkbox" data-profile-group="languages" data-profile-value="fr" class="sr-only text-base md:text-sm"><span class="option-chip">French</span></label>
                 </div></fieldset>
-                <fieldset><legend class="mb-2 text-xs font-bold uppercase text-slate-500">Preferred Genres</legend><div class="grid gap-2">
-                    <label class="flex items-center gap-2"><input type="checkbox" data-profile-group="genres" data-profile-value="Action" class="accent-sky-500">Action</label>
-                    <label class="flex items-center gap-2"><input type="checkbox" data-profile-group="genres" data-profile-value="Comedy" class="accent-sky-500">Comedy</label>
-                    <label class="flex items-center gap-2"><input type="checkbox" data-profile-group="genres" data-profile-value="Drama" class="accent-sky-500">Drama</label>
-                    <label class="flex items-center gap-2"><input type="checkbox" data-profile-group="genres" data-profile-value="Crime" class="accent-sky-500">Crime</label>
-                    <label class="flex items-center gap-2"><input type="checkbox" data-profile-group="genres" data-profile-value="Thriller" class="accent-sky-500">Thriller</label>
-                    <label class="flex items-center gap-2"><input type="checkbox" data-profile-group="genres" data-profile-value="Romance" class="accent-sky-500">Romance</label>
-                    <label class="flex items-center gap-2"><input type="checkbox" data-profile-group="genres" data-profile-value="Sci-Fi" class="accent-sky-500">Sci-Fi</label>
-                    <label class="flex items-center gap-2"><input type="checkbox" data-profile-group="genres" data-profile-value="Horror" class="accent-sky-500">Horror</label>
-                    <label class="flex items-center gap-2"><input type="checkbox" data-profile-group="genres" data-profile-value="Animation" class="accent-sky-500">Animation</label>
-                    <label class="flex items-center gap-2"><input type="checkbox" data-profile-group="genres" data-profile-value="Documentary" class="accent-sky-500">Documentary</label>
+                <fieldset><legend class="mb-2 text-xs font-bold uppercase text-slate-500">Preferred Genres</legend><div class="flex flex-wrap gap-2">
+                    <label class="profile-option cursor-pointer"><input type="checkbox" data-profile-group="genres" data-profile-value="Action" class="sr-only text-base md:text-sm"><span class="option-chip">Action</span></label>
+                    <label class="profile-option cursor-pointer"><input type="checkbox" data-profile-group="genres" data-profile-value="Comedy" class="sr-only text-base md:text-sm"><span class="option-chip">Comedy</span></label>
+                    <label class="profile-option cursor-pointer"><input type="checkbox" data-profile-group="genres" data-profile-value="Drama" class="sr-only text-base md:text-sm"><span class="option-chip">Drama</span></label>
+                    <label class="profile-option cursor-pointer"><input type="checkbox" data-profile-group="genres" data-profile-value="Crime" class="sr-only text-base md:text-sm"><span class="option-chip">Crime</span></label>
+                    <label class="profile-option cursor-pointer"><input type="checkbox" data-profile-group="genres" data-profile-value="Thriller" class="sr-only text-base md:text-sm"><span class="option-chip">Thriller</span></label>
+                    <label class="profile-option cursor-pointer"><input type="checkbox" data-profile-group="genres" data-profile-value="Romance" class="sr-only text-base md:text-sm"><span class="option-chip">Romance</span></label>
+                    <label class="profile-option cursor-pointer"><input type="checkbox" data-profile-group="genres" data-profile-value="Sci-Fi" class="sr-only text-base md:text-sm"><span class="option-chip">Sci-Fi</span></label>
+                    <label class="profile-option cursor-pointer"><input type="checkbox" data-profile-group="genres" data-profile-value="Horror" class="sr-only text-base md:text-sm"><span class="option-chip">Horror</span></label>
+                    <label class="profile-option cursor-pointer"><input type="checkbox" data-profile-group="genres" data-profile-value="Animation" class="sr-only text-base md:text-sm"><span class="option-chip">Animation</span></label>
+                    <label class="profile-option cursor-pointer"><input type="checkbox" data-profile-group="genres" data-profile-value="Documentary" class="sr-only text-base md:text-sm"><span class="option-chip">Documentary</span></label>
                 </div></fieldset>
             </div>
             <div class="mt-5 flex items-center justify-between border-t border-slate-200 pt-4 text-xs dark:border-slate-800"><p>Hidden recommendations: <span id="hiddenRecommendationsCount">0</span></p><button id="resetDismissedRecommendationsBtn" type="button" class="font-semibold text-sky-600 hover:underline dark:text-sky-400">Reset</button></div>
             <div class="mt-4 flex items-center justify-between border-t border-slate-200 pt-4 text-xs dark:border-slate-800"><p class="font-semibold">Taste Profile</p><button id="resetTasteOnboardingBtn" type="button" class="font-semibold text-sky-600 hover:underline dark:text-sky-400">Re-tune / Reset</button></div>
             </div>
-            <div class="shrink-0 border-t border-slate-200 p-3 dark:border-slate-800"><button id="saveProfileBtn" type="button" class="w-full rounded-xl bg-sky-500 py-3 font-bold text-white hover:bg-sky-600">Save Preferences</button></div>
+            <div class="shrink-0 border-t border-slate-200 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-800"><button id="saveProfileBtn" type="button" class="w-full rounded-xl bg-sky-500 py-3 font-bold text-white hover:bg-sky-600">Save Preferences</button></div>
         </div>
     </div>
 
     <div id="whatsNewModal" data-modal-lock class="hidden fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/60 p-0 md:items-center md:p-4" role="dialog" aria-modal="true" aria-labelledby="whatsNewTitle">
         <button id="closeWhatsNewBackdrop" type="button" class="absolute inset-0 h-full w-full cursor-default" aria-label="Close What's New"></button>
         <div class="relative z-10 mt-auto flex max-h-[75vh] w-full min-h-0 flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 md:my-auto md:max-h-[85vh] md:max-w-lg md:rounded-2xl">
-            <div class="shrink-0 px-4 pt-2 md:pt-4"><div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div><div class="flex items-center justify-between"><h2 id="whatsNewTitle" class="text-base font-extrabold">✨ What's New (Last 7 Days)</h2><button id="closeWhatsNewBtn" type="button" aria-label="Close What's New" class="flex h-11 w-11 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">✕</button></div></div>
+            <div class="shrink-0 px-4 pt-2 md:pt-4"><div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div><div class="flex items-center justify-between"><h2 id="whatsNewTitle" class="text-base font-extrabold">✨ What's New (Last 7 Days)</h2><button id="closeWhatsNewBtn" type="button" aria-label="Close What's New" class="w-9 h-9 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></div>
             <div id="whatsNewBody" class="min-h-0 flex-1 overflow-y-auto p-4"></div>
-            <div class="shrink-0 border-t border-slate-200 p-3 dark:border-slate-800"><button id="doneWhatsNewBtn" type="button" class="w-full rounded-xl bg-sky-500 py-3 font-bold text-white">Done</button></div>
+            <div class="shrink-0 border-t border-slate-200 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-800"><button id="doneWhatsNewBtn" type="button" class="w-full rounded-xl bg-sky-500 py-3 font-bold text-white">Done</button></div>
         </div>
     </div>
 
     <div id="tasteOnboardingModal" data-modal-lock class="hidden fixed inset-0 z-[90] flex items-end justify-center bg-slate-950/60 p-0 md:items-center md:p-4" role="dialog" aria-modal="true" aria-labelledby="tasteOnboardingTitle">
         <div class="relative z-10 mt-auto flex max-h-[82vh] w-full min-h-0 flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 md:my-auto md:max-h-[85vh] md:max-w-2xl md:rounded-2xl">
-            <div class="shrink-0 px-4 pt-2 md:pt-4"><div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div><div class="flex items-center justify-between"><div><h2 id="tasteOnboardingTitle" class="text-base font-extrabold">🎧 Build Your Taste Profile</h2><p class="text-[11px] text-slate-500">A few favorites help us find your next watch.</p></div><div class="flex items-center gap-1"><button id="skipTasteOnboardingBtn" type="button" class="min-h-11 rounded-lg px-3 text-xs font-semibold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">Skip</button><button id="closeTasteOnboardingBtn" type="button" aria-label="Close taste setup" class="flex h-11 w-11 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">✕</button></div></div></div>
+            <div class="shrink-0 px-4 pt-2 md:pt-4"><div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div><div class="flex items-center justify-between"><div><h2 id="tasteOnboardingTitle" class="text-base font-extrabold">🎧 Build Your Taste Profile</h2><p class="text-[11px] text-slate-500">A few favorites help us find your next watch.</p></div><div class="flex items-center gap-1"><button id="skipTasteOnboardingBtn" type="button" class="min-h-11 rounded-lg px-3 text-xs font-semibold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">Skip</button><button id="closeTasteOnboardingBtn" type="button" aria-label="Close taste setup" class="w-9 h-9 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></div></div>
             <div class="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
                 <section id="tastePreferencesStep" class="space-y-5"><section><h3 class="mb-2 text-sm font-bold">Languages you enjoy</h3><div id="tasteLanguageOptions" class="flex flex-wrap gap-2"></div></section><section><h3 class="mb-2 text-sm font-bold">Genres you love</h3><div id="tasteGenreOptions" class="flex flex-wrap gap-2"></div></section></section>
-                <section id="tastePosterStep" class="hidden"><h3 id="tasteStepHeader" class="mb-3 text-sm font-bold"></h3><input id="tasteSearchInput" type="search" placeholder="Search any movie or show" class="mb-3 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"><div id="tasteSearchResults" class="grid grid-cols-3 gap-2" aria-live="polite"></div><button id="tasteLoadMoreBtn" type="button" class="mt-3 w-full rounded-lg border border-slate-300 py-2 text-sm font-semibold dark:border-slate-700">Load More</button></section>
+                <section id="tastePosterStep" class="hidden"><h3 id="tasteStepHeader" class="mb-3 text-sm font-bold"></h3><input id="tasteSearchInput" type="search" placeholder="Search any movie or show" class="mb-3 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-950 text-base md:text-sm"><div id="tasteSearchResults" class="grid grid-cols-3 gap-2" aria-live="polite"></div><button id="tasteLoadMoreBtn" type="button" class="mt-3 w-full rounded-lg border border-slate-300 py-2 text-sm font-semibold dark:border-slate-700">Load More</button></section>
             </div>
-            <div class="shrink-0 border-t border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900"><div class="mb-2 text-center text-xs font-semibold text-slate-500" id="tasteSelectionCount">0 titles selected</div><div class="flex items-center justify-between gap-2"><button id="tasteBackBtn" type="button" class="hidden rounded-lg px-3 py-2 text-xs font-semibold">← Back</button><button id="tasteSkipStepBtn" type="button" class="rounded-lg px-3 py-2 text-xs font-semibold text-slate-500">Skip</button><button id="tasteNextBtn" type="button" class="rounded-lg bg-sky-500 px-4 py-2 text-xs font-bold text-white">Next →</button></div><button id="saveTasteProfileBtn" type="button" class="mt-2 w-full rounded-xl bg-slate-300 py-3 font-bold text-white hover:bg-sky-600">✨ Finish &amp; Show Picks (0 selected)</button></div>
+            <div class="shrink-0 border-t border-slate-200 bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-800 dark:bg-slate-900"><div class="mb-2 text-center text-xs font-semibold text-slate-500" id="tasteSelectionCount">0 titles selected</div><div class="flex items-center justify-between gap-2"><button id="tasteBackBtn" type="button" class="hidden rounded-lg px-3 py-2 text-xs font-semibold">← Back</button><button id="tasteSkipStepBtn" type="button" class="rounded-lg px-3 py-2 text-xs font-semibold text-slate-500">Skip</button><button id="tasteNextBtn" type="button" class="rounded-lg bg-sky-500 px-4 py-2 text-xs font-bold text-white">Next →</button></div><button id="saveTasteProfileBtn" type="button" class="mt-2 w-full rounded-xl bg-slate-300 py-3 font-bold text-white hover:bg-sky-600">✨ Finish &amp; Show Picks (0 selected)</button></div>
         </div>
     </div>
 

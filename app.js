@@ -79,9 +79,16 @@ function switchView(viewName) {
     document.getElementById('libraryView')?.classList.toggle('hidden', viewName !== 'library');
     document.getElementById('addView')?.classList.toggle('hidden', viewName !== 'add');
 
-    const activeClasses = ['bg-sky-500', 'text-white', 'border-sky-500'];
-    const inactiveClasses = ['bg-white', 'dark:bg-slate-900', 'text-slate-700', 'dark:text-slate-200', 'border-slate-300', 'dark:border-slate-800', 'hover:border-sky-400'];
-    [['navLibraryBtn', 'library'], ['navAddBtn', 'add'], ['mobileNavLibraryBtn', 'library'], ['mobileNavAddBtn', 'add']].forEach(([buttonId, buttonView]) => {
+    const desktopActiveClasses = ['bg-sky-500', 'text-white', 'border-sky-500'];
+    const desktopInactiveClasses = ['bg-white', 'dark:bg-slate-900', 'text-slate-700', 'dark:text-slate-200', 'border-slate-300', 'dark:border-slate-800', 'hover:border-sky-400'];
+    const mobileActiveClasses = ['bg-sky-500/15', 'text-sky-400'];
+    const mobileInactiveClasses = ['text-slate-700', 'dark:text-slate-200'];
+    [
+        ['navLibraryBtn', 'library', desktopActiveClasses, desktopInactiveClasses],
+        ['navAddBtn', 'add', desktopActiveClasses, desktopInactiveClasses],
+        ['mobileNavLibraryBtn', 'library', mobileActiveClasses, mobileInactiveClasses],
+        ['mobileNavAddBtn', 'add', mobileActiveClasses, mobileInactiveClasses]
+    ].forEach(([buttonId, buttonView, activeClasses, inactiveClasses]) => {
         const button = document.getElementById(buttonId);
         if (!button) return;
         button.classList.remove(...activeClasses, ...inactiveClasses);
@@ -148,18 +155,18 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     document.getElementById('openBulkUploadBtn')?.addEventListener('click', event => { event.preventDefault(); openBulkUploadModal(); });
     ['closeBulkUploadBtn', 'closeBulkUploadBackdrop'].forEach(id => document.getElementById(id)?.addEventListener('click', closeBulkUploadModal));
-    document.getElementById('openTrendingFiltersBtn')?.addEventListener('click', () => {
-        discoverMode = 'custom';
-        updateDiscoverFilterUI();
-        showModal('discoverFilterSheet');
-    });
+    document.getElementById('openTrendingFiltersBtn')?.addEventListener('click', () => showModal('discoverFilterSheet'));
     document.getElementById('aiPicksChip')?.addEventListener('click', () => {
         discoverMode = 'ai';
         updateDiscoverFilterUI();
     });
     document.getElementById('askAiBtn')?.addEventListener('click', () => { trackEvent('ai_picks_requested'); loadAIPicksRecommendations(false); });
     document.getElementById('refreshAiPicksBtn')?.addEventListener('click', () => { trackEvent('ai_picks_requested'); loadAIPicksRecommendations(true); });
-    ['closeTrendingFiltersBtn', 'closeTrendingFiltersBackdrop', 'doneTrendingFiltersBtn'].forEach(id => document.getElementById(id)?.addEventListener('click', () => hideModal('discoverFilterSheet')));
+    ['closeTrendingFiltersBtn', 'closeTrendingFiltersBackdrop'].forEach(id => document.getElementById(id)?.addEventListener('click', () => hideModal('discoverFilterSheet')));
+    document.getElementById('doneTrendingFiltersBtn')?.addEventListener('click', () => {
+        hideModal('discoverFilterSheet');
+        if (discoverMode !== 'custom') handleCustomDiscoverFilterChange();
+    });
     document.getElementById('clearDiscoverFiltersBtn')?.addEventListener('click', () => applyDiscoverPreset('fresh'));
     document.querySelectorAll('[data-quick-scope="library"]').forEach(button => button.addEventListener('click', () => toggleQuickFilterPill(button)));
     document.getElementById('openProfileBtn')?.addEventListener('click', () => { toggleAccountMenu(false); openProfileModal(); });

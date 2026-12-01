@@ -226,7 +226,7 @@ function renderPillFilterGroup(containerId, scope, name, options, selectedValues
         input.checked = selectedValues.includes(option.value);
         input.dataset.multiScope = scope;
         input.dataset.multiName = name;
-        input.className = 'sr-only';
+        input.className = 'sr-only text-base md:text-sm';
         input.addEventListener('change', () => {
             label.classList.toggle('active', input.checked);
             if (scope === 'library') {
@@ -296,7 +296,7 @@ function renderCheckboxDropdown(containerId, scope, name, options, selectedValue
         input.checked = selected.has(option.value);
         input.dataset.multiScope = scope;
         input.dataset.multiName = name;
-        input.className = 'accent-sky-500';
+        input.className = 'accent-sky-500 text-base md:text-sm';
         input.addEventListener('change', () => {
             updateCheckboxDropdownSummary(details);
             if (scope === 'library') renderWatchlist();
@@ -574,7 +574,7 @@ function renderGroupCards(parentContainer, items) {
             selector.type = 'checkbox';
             selector.setAttribute('aria-label', `Select ${item.title}`);
             selector.checked = selectedDocIds.has(item.docId);
-            selector.className = 'absolute left-2 top-2 h-5 w-5 accent-sky-500';
+            selector.className = 'absolute left-2 top-2 h-5 w-5 accent-sky-500 text-base md:text-sm';
             selector.addEventListener('change', () => toggleItemSelection(item.docId, selector.checked));
             posterFrame.appendChild(selector);
         }

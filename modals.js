@@ -27,20 +27,23 @@ function hideModal(id) {
     syncModalBodyScroll();
 }
 
-// Build the subscription checkboxes for the selected country.
+// Build the subscription chips for the selected country.
 function renderRegionSubscriptions(regionCode, subscriptions = getUserSubscriptions()) {
     const container = document.getElementById('profileSubscriptionOptions');
     if (!container) return;
     container.replaceChildren(...getRegionConfig(regionCode).otts.map(service => {
         const label = document.createElement('label');
-        label.className = 'flex items-center gap-2';
+        label.className = 'profile-option cursor-pointer';
         const input = document.createElement('input');
         input.type = 'checkbox';
-        input.className = 'accent-sky-500';
+        input.className = 'sr-only text-base md:text-sm';
         input.dataset.profileGroup = 'subscriptions';
         input.dataset.profileValue = service;
         input.checked = subscriptions.includes(service);
-        label.append(input, service);
+        const chip = document.createElement('span');
+        chip.className = 'option-chip';
+        chip.textContent = service;
+        label.append(input, chip);
         return label;
     }));
 }
@@ -219,6 +222,7 @@ async function copyShareUrl(url) {
     if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(url);
     else {
         const field = document.createElement('textarea');
+        field.className = 'text-base md:text-sm';
         field.value = url;
         field.style.position = 'fixed';
         field.style.opacity = '0';

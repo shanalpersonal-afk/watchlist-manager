@@ -1,6 +1,15 @@
 # Project Context: Watchlist Studio
 
-**Current version: v2.22.0**
+**Current version: v2.22.1**
+
+### v2.22.1 Mobile-native UX
+
+- Mobile form controls use 16px text to prevent iOS Safari auto-zoom. The sticky glass header, bottom navigation, and modal action rows account for device safe areas.
+- Library uses a shorter Pick label on phones, compact SVG search and filter buttons, and more room for the active list name. Library and Add Titles use the full content width on phones. The bottom navigation uses SVG icons and a soft tint for the active view.
+- Modal headers use circular SVG close buttons. Profile subscription, language, and genre options wrap as chips using their existing checkbox bindings.
+- Discover modes scroll in one row. The Active summary shows applied custom filters, and cards use smaller add and dismiss controls with year, media type, and rating in one line.
+- Updated `switchView()`, `renderRegionSubscriptions()`, `copyShareUrl()`, `renderPillFilterGroup()`, `renderCheckboxDropdown()`, `renderGroupCards()`, `updateDiscoverFilterUI()`, `renderTrendingSkeletons()`, `updateTrendingPlatformBadge()`, and `renderTrendingShelf()`. Updated Discover sheet event wiring and added the release to `APP_UPDATES`.
+- Next roadmap step is **v2.23.0 4-Friend Watch Circle**.
 
 ### v2.22.0 Multi-region streaming
 

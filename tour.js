@@ -161,6 +161,7 @@ async function endWatchlistTour(markCompleted = true, wasSkipped = false) {
 }
 
 const APP_UPDATES = [
+    { version: 'v2.22.1', date: '2026-12-02', title: 'Mobile navigation and layouts', items: ['Mobile inputs stay at 16px to prevent Safari zoom.', 'The sticky header, bottom navigation, and modal actions respect screen safe areas.', 'Profile preferences use wrapping chips, and Discover has a scrollable mode row and cleaner posters.'] },
     { version: 'v2.22.0', date: '2026-12-02', title: 'Streaming in four countries', items: ['Choose India, the United States, Canada, or Germany in Profile & Preferences.', 'Subscription options, Discover, Pick Tonight, and AI Picks use your selected country.', 'Use Refresh Metadata on a saved title to update its streaming badges for your country.'] },
     { version: 'v2.21.5', date: '2026-11-27', title: 'Pick Tonight India streaming filters', items: ['Fresh picks now require India streaming availability.', 'When subscriptions are set, picks are limited to those OTTs or free and ad-supported sources.', 'Watchlist picks prioritize titles available on your OTTs or free sources.'] },
     { version: 'v2.21.3', date: '2026-11-27', title: 'Pick Tonight metadata fix', items: ['Normalized TMDB title, year, rating, poster, media type, and ID fields.', 'Kept Trailer and Add actions working with every Fresh For Your Taste card.', 'Added strict repository instructions for future browser-compatible changes.'] },
