@@ -1,6 +1,13 @@
 # Project Context: Watchlist Studio
 
-**Current version: v2.21.6**
+**Current version: v2.21.7**
+
+### v2.21.7 Mobile Google sign-in
+
+- **Root cause.** Firebase's redirect flow needs initial sign-in state to survive the round trip to Google. Mobile browsers and embedded WebViews can block access to that state, causing the missing initial state error.
+- **Fix.** `loginWithGoogle()` uses `auth.signInWithPopup()` with Google's account chooser. The inspected `store.js` already used a popup and had no `signInWithRedirect()` branch or `getRedirectResult()` call to remove. The splash screen now gives Safari or Chrome instructions for blocked popups and unsupported WebViews, and shows the tip up front in detected Facebook, Instagram, and WhatsApp browsers.
+- **Store functions.** Updated `loginWithGoogle()` and `initializeAuthStateListener()`. Added `isInAppBrowser()` and `showGoogleSignInMessage()`.
+- **Status and next steps.** v2.21.7 is implemented. After GitHub Pages publishes the update, verify account selection in mobile Safari and Chrome and confirm that links opened inside WhatsApp or Instagram show the tip before sign-in. Test the same guidance with popups blocked.
 
 ### v2.21.6 Browser UI refactor
 

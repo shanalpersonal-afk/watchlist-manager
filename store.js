@@ -6,6 +6,7 @@ if (typeof firebase !== 'undefined' && firebaseConfig && firebase.apps.length ==
 const firebaseReady = typeof firebase !== 'undefined' && firebase.apps.length > 0;
 const db = firebaseReady ? firebase.firestore() : null;
 const auth = firebaseReady ? firebase.auth() : null;
+const GOOGLE_SIGN_IN_BROWSER_TIP = 'If you opened this inside WhatsApp or Instagram, tap ⋯ → Open in Safari / Chrome to sign in.';
 let analytics = null;
 let appErrorLogsThisSession = 0;
 const APP_ERROR_SESSION_KEY = 'watchlist_app_error_count_v2';
@@ -31,7 +32,7 @@ function logAppError(source, error) {
         db.collection('errorLogs').add({
             message,
             source: String(source || 'unknown'),
-            version: 'v2.21.5',
+            version: 'v2.21.7',
             userAgent: navigator.userAgent,
             uid: currentUser.uid,
             timestamp: firebase.firestore.FieldValue.serverTimestamp()
@@ -46,6 +47,7 @@ window.addEventListener('unhandledrejection', event => logAppError('unhandledrej
 
 // Keep the existing Google sign-in gate and handle shared list and title links after sign-in.
 function initializeAuthStateListener() {
+    if (isInAppBrowser()) showGoogleSignInMessage(GOOGLE_SIGN_IN_BROWSER_TIP);
     if (!auth) return;
     auth.onAuthStateChanged(user => {
         const splash = document.getElementById('splashScreen');
@@ -235,15 +237,38 @@ async function persistUserProfileSilently() {
     try { if (db) await db.collection('users').doc(uid).set(userProfile, { merge: true }); } catch (error) { /* Local storage remains available. */ }
 }
 
-function loginWithGoogle() {
+function isInAppBrowser() {
+    return /FBAN|FBAV|Instagram|WhatsApp/i.test(navigator.userAgent);
+}
+
+function showGoogleSignInMessage(message) {
+    const status = document.getElementById('googleSignInMessage');
+    if (status) status.textContent = message;
+}
+
+async function loginWithGoogle() {
+    const inAppBrowser = isInAppBrowser();
     if (!auth) {
-        alert("Firebase Auth SDK is not available.");
+        showGoogleSignInMessage(inAppBrowser ? GOOGLE_SIGN_IN_BROWSER_TIP : 'Google sign-in is unavailable. Refresh the page and try again.');
         return;
     }
-    const provider = new firebase.auth.GoogleAuthProvider();
-    auth.signInWithPopup(provider).catch(error => {
-        alert(`Auth Error: ${error.message}`);
-    });
+
+    showGoogleSignInMessage(inAppBrowser ? GOOGLE_SIGN_IN_BROWSER_TIP : '');
+    try {
+        const provider = new firebase.auth.GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: 'select_account' });
+        // Open the popup directly from the sign-in click so the browser can allow it.
+        await auth.signInWithPopup(provider);
+    } catch (error) {
+        if (inAppBrowser || error.code === 'auth/popup-blocked' ||
+            error.code === 'auth/operation-not-supported-in-this-environment' ||
+            /webview|embedded browser|disallowed[_ -]useragent|missing initial state/i.test(error.message)) {
+            showGoogleSignInMessage(GOOGLE_SIGN_IN_BROWSER_TIP);
+            return;
+        }
+        console.error('Google sign-in failed', error);
+        showGoogleSignInMessage('Google sign-in could not finish. Please try again.');
+    }
 }
 
 function logoutUser() {
