@@ -165,7 +165,13 @@ function getItemPlatforms(item) {
         : [item.platform].filter(Boolean);
 }
 
+function getItemPlatformRegion(item) {
+    // Watchlist entries saved before regional support used India availability.
+    return item.platformRegion === undefined ? REGION_CONFIG.IN.code : item.platformRegion;
+}
+
 function itemIsOnSubscribedOTT(item, subscriptions = getUserSubscriptions()) {
+    if (getItemPlatformRegion(item) !== getActiveRegion()) return false;
     const normalizedSubscriptions = new Set(subscriptions.map(normalizePlatformName));
     return getItemPlatforms(item).some(platform => normalizedSubscriptions.has(normalizePlatformName(platform)));
 }
@@ -350,10 +356,7 @@ function initMultiSelectFilters() {
         ...Object.entries({ en: 'English', hi: 'Hindi', ko: 'Korean', ta: 'Tamil', te: 'Telugu', ml: 'Malayalam', kn: 'Kannada', ja: 'Japanese', es: 'Spanish', fr: 'French' })
             .map(([value, label]) => ({ value, label }))
     ]);
-    renderPillFilterGroup('trendingPlatformOptions', 'trending', 'platform', [
-        { value: 'my_subs', label: '✨ My Subscriptions' },
-        ...OTT_SERVICES.map(value => ({ value, label: value }))
-    ]);
+    renderDiscoverPlatformFilters();
     renderSingleSelectPills('trendingTypeOptions', 'trendingType', [
         { value: 'All', label: 'All' }, { value: 'movie', label: 'Movies' }, { value: 'tv', label: 'TV Shows' }
     ], 'All', handleCustomDiscoverFilterChange);
@@ -366,6 +369,13 @@ function initMultiSelectFilters() {
     populateFilterDropdowns();
 }
 
+function renderDiscoverPlatformFilters() {
+    renderPillFilterGroup('trendingPlatformOptions', 'trending', 'platform', [
+        { value: 'my_subs', label: '✨ My Subscriptions' },
+        ...getRegionConfig(getActiveRegion()).otts.map(value => ({ value, label: value }))
+    ]);
+}
+
 function populateFilterDropdowns() {
     const items = getWatchlist();
     const genres = [...new Set(items.map(item => item.genre).filter(Boolean))].sort();
@@ -374,7 +384,7 @@ function populateFilterDropdowns() {
         if (b === 'Unknown Language') return -1;
         return a.localeCompare(b);
     });
-    const platforms = [...new Set([...items.flatMap(item => item.platforms || [item.platform]).filter(Boolean).map(normalizePlatformName), ...OTT_SERVICES])].sort();
+    const platforms = [...new Set([...items.flatMap(item => item.platforms || [item.platform]).filter(Boolean).map(normalizePlatformName), ...getRegionConfig(getActiveRegion()).otts])].sort();
     const selectedTypes = getMultiFilterValues('library', 'type');
     const selectedGenres = getMultiFilterValues('library', 'genre');
     const selectedLanguages = getMultiFilterValues('library', 'language');
@@ -530,7 +540,10 @@ function renderGroupCards(parentContainer, items) {
         const card = document.createElement('div');
         card.className = 'movie-card min-w-0';
         const hasFreeOnly = !(item.platforms || []).length && (item.freePlatforms || []).length > 0;
-        const mainPlatform = hasFreeOnly ? `Free: ${item.freePlatforms[0]}` : normalizePlatformName((item.platforms && item.platforms.length > 0) ? item.platforms[0] : item.platform);
+        const savedRegion = getItemPlatformRegion(item);
+        const paidPlatform = item.platforms?.[0] || item.platform;
+        const mainPlatform = hasFreeOnly ? `Free: ${item.freePlatforms[0]}`
+            : normalizePlatformName(paidPlatform || `Not Streaming in ${savedRegion || getActiveRegion()}`);
         const badgeClass = hasFreeOnly ? 'bg-emerald-600' : getPlatformBadgeClass(mainPlatform);
         const posterFrame = document.createElement('div');
         posterFrame.className = 'relative overflow-hidden rounded-xl bg-slate-200 dark:bg-slate-800';
@@ -549,7 +562,8 @@ function renderGroupCards(parentContainer, items) {
         posterFrame.appendChild(poster);
         const badge = document.createElement('span');
         badge.className = `absolute right-2 top-2 max-w-[80%] truncate rounded-full px-2 py-1 text-[9px] font-bold uppercase text-white shadow ${badgeClass}`;
-        badge.textContent = hasFreeOnly ? `🆓 ${mainPlatform}` : mainPlatform;
+        const platformLabel = hasFreeOnly ? `🆓 ${mainPlatform}` : mainPlatform;
+        badge.textContent = savedRegion && savedRegion !== getActiveRegion() ? `${savedRegion} · ${platformLabel}` : platformLabel;
         posterFrame.appendChild(badge);
         const rating = document.createElement('span');
         rating.className = 'absolute bottom-2 left-2 rounded-md bg-slate-950/75 px-1.5 py-1 text-[10px] font-semibold text-amber-300';
@@ -785,10 +799,6 @@ function renderCandidateSearchLoading(container) {
     row.className = 'flex items-center gap-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3';
     row.innerHTML = '<span class="h-8 w-8 shrink-0 animate-spin rounded-full border-2 border-sky-500 border-t-transparent" aria-hidden="true"></span><span class="h-3 w-32 animate-pulse rounded bg-slate-200 dark:bg-slate-800"></span><span class="sr-only">Searching TMDB</span>';
     container.appendChild(row);
-}
-
-async function fetchIndiaProviders(mediaType, tmdbId) {
-    return fetchCandidateIndiaPlatforms(mediaType, tmdbId);
 }
 
 // Bulk import and review.

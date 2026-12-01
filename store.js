@@ -32,7 +32,7 @@ function logAppError(source, error) {
         db.collection('errorLogs').add({
             message,
             source: String(source || 'unknown'),
-            version: 'v2.21.7',
+            version: 'v2.22.0',
             userAgent: navigator.userAgent,
             uid: currentUser.uid,
             timestamp: firebase.firestore.FieldValue.serverTimestamp()
@@ -66,7 +66,9 @@ function initializeAuthStateListener() {
                 const cleanUrl = new URL(window.location.href);
                 cleanUrl.searchParams.delete('add');
                 window.history.replaceState({}, '', `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`);
-                openIncomingAddPreview(addCode);
+                userProfileLoadPromise.then(() => {
+                    if (currentUser?.uid === user.uid) openIncomingAddPreview(addCode);
+                });
             }
             const joinCode = new URLSearchParams(window.location.search).get('join');
             if (joinCode) {
@@ -98,10 +100,7 @@ async function openIncomingAddPreview(value) {
     if (!match) { showToast('This shared title link is not valid.', 'error'); return; }
     try {
         const candidate = await fetchTMDBTitleById(match[1], match[2]);
-        const providers = await fetchCandidateIndiaPlatforms(candidate.mediaType, candidate.id);
-        candidate.platforms = providers.platforms;
-        candidate.freePlatforms = providers.freePlatforms;
-        candidate.platform = providers.platform;
+        Object.assign(candidate, await fetchCandidatePlatforms(candidate.mediaType, candidate.id));
         openDetailPreview(candidate, false);
     } catch (error) {
         showToast('Could not open the shared title.', 'error');
@@ -114,8 +113,10 @@ function getUserProfileStorageKey(uid = currentUser?.uid) {
 
 function normalizeUserProfile(profile) {
     const source = profile && typeof profile === 'object' ? profile : {};
+    const { code: region, otts } = getRegionConfig(source.region);
     return {
-        subscriptions: Array.isArray(source.subscriptions) ? [...new Set(source.subscriptions.filter(value => OTT_SERVICES.includes(value)))] : [],
+        region,
+        subscriptions: Array.isArray(source.subscriptions) ? [...new Set(source.subscriptions.filter(value => otts.includes(value)))] : [],
         languages: Array.isArray(source.languages) ? [...new Set(source.languages.filter(value => Object.prototype.hasOwnProperty.call(LANGUAGE_NAMES, value)))] : [],
         genres: Array.isArray(source.genres) ? [...new Set(source.genres.filter(value => Object.prototype.hasOwnProperty.call(TRENDING_GENRE_IDS, value)))] : [],
         dismissedIds: Array.isArray(source.dismissedIds) ? [...new Set(source.dismissedIds.map(String))] : [],
@@ -141,24 +142,30 @@ function getUserSubscriptions() {
 async function loadUserProfile() {
     if (!currentUser) return;
     const uid = currentUser.uid;
-    let localProfile = { subscriptions: [], languages: [], genres: [], dismissedIds: [], dismissedTitles: [], dismissedItems: [], hasCompletedTour: false, hasCompletedTasteOnboarding: false, tasteSeedMovies: [] };
+    let localProfile;
     try {
         localProfile = normalizeUserProfile(JSON.parse(localStorage.getItem(getUserProfileStorageKey(uid)) || '{}'));
     } catch (error) {
         localProfile = normalizeUserProfile(null);
     }
     if (!currentUser || currentUser.uid !== uid) return;
+    const regionChanged = userProfileUid !== uid || getActiveRegion() !== localProfile.region;
     userProfile = localProfile;
     userProfileUid = uid;
-    applyProfileDefaultsToDiscover();
-    updateWatchableNowButton();
-    renderWatchlist();
+    if (regionChanged) refreshRegionViews();
+    else {
+        applyProfileDefaultsToDiscover();
+        updateWatchableNowButton();
+        renderWatchlist();
+    }
 
     try {
         if (db) {
             const snapshot = await db.collection('users').doc(uid).get();
             if (currentUser?.uid === uid && snapshot.exists) {
+                const previousRegion = getActiveRegion();
                 userProfile = normalizeUserProfile({ ...userProfile, ...snapshot.data() });
+                if (getActiveRegion() !== previousRegion) refreshRegionViews();
                 try { localStorage.setItem(getUserProfileStorageKey(uid), JSON.stringify(userProfile)); } catch (error) { /* Keep the Firestore profile in memory. */ }
             }
         }
@@ -193,6 +200,18 @@ async function openProfileModal() {
         await userProfileLoadPromise;
     }
     const profile = userProfileUid === currentUser?.uid ? userProfile : normalizeUserProfile(null);
+    const regionSelect = document.getElementById('profileRegionSelect');
+    let selectedRegion = profile.region;
+    const subscriptionDrafts = new Map();
+    regionSelect.value = selectedRegion;
+    renderRegionSubscriptions(selectedRegion, profile.subscriptions);
+    regionSelect.onchange = () => {
+        const checkedServices = [...document.querySelectorAll('#profileSubscriptionOptions input:checked')]
+            .map(input => input.dataset.profileValue);
+        subscriptionDrafts.set(selectedRegion, checkedServices);
+        selectedRegion = regionSelect.value;
+        renderRegionSubscriptions(selectedRegion, subscriptionDrafts.get(selectedRegion) || checkedServices);
+    };
     const hiddenCount = document.getElementById('hiddenRecommendationsCount');
     if (hiddenCount) hiddenCount.textContent = String(profile.dismissedIds.length);
     document.querySelectorAll('#profileModal [data-profile-group]').forEach(input => {
@@ -209,7 +228,13 @@ function closeProfileModal() {
 async function saveUserProfile() {
     if (!currentUser) return;
     const uid = currentUser.uid;
-    const profile = { ...userProfile, subscriptions: [], languages: [], genres: [] };
+    const profile = {
+        ...userProfile,
+        region: document.getElementById('profileRegionSelect').value,
+        subscriptions: [],
+        languages: [],
+        genres: []
+    };
     document.querySelectorAll('#profileModal [data-profile-group]:checked').forEach(input => {
         profile[input.dataset.profileGroup].push(input.dataset.profileValue);
     });
@@ -218,15 +243,36 @@ async function saveUserProfile() {
     try { localStorage.setItem(getUserProfileStorageKey(uid), JSON.stringify(userProfile)); } catch (error) { console.warn('Could not save profile preferences in local storage.', error); }
     const shouldEnableWatchableNow = pendingWatchableActivation;
     hideModal('profileModal');
-    trendingCache.clear();
     if (shouldEnableWatchableNow) onlyWatchableNow = userProfile.subscriptions.length > 0;
     else if (userProfile.subscriptions.length === 0) onlyWatchableNow = false;
     pendingWatchableActivation = false;
+    refreshRegionViews(true);
+    await persistUserProfileSilently();
+}
+
+function refreshRegionViews(reloadDiscover = false) {
+    trendingCache.clear();
+    aiPicksCache.clear();
+    trendingLoadToken += 1;
+    const region = getActiveRegion();
+    fetchWatchProviderMap(region);
+    const heading = document.getElementById('trendingRegionHeading');
+    if (heading) heading.textContent = `🔥 Trending & Discover in ${getRegionConfig(region).countryName}`;
+    renderDiscoverPlatformFilters();
+    populateFilterDropdowns();
     applyProfileDefaultsToDiscover();
     updateWatchableNowButton();
     renderWatchlist();
-    if (document.getElementById('trendingPanel')?.open) resetTrendingDiscover();
-    await persistUserProfileSilently();
+    const panel = document.getElementById('trendingPanel');
+    if (panel?.open && (reloadDiscover || !document.getElementById('addView')?.classList.contains('hidden'))) {
+        resetTrendingDiscover();
+    } else {
+        document.getElementById('discoverFreshnessNote')?.classList.add('hidden');
+        document.getElementById('trendingShelf')?.replaceChildren();
+        document.getElementById('loadMoreTrendingBtn')?.classList.add('hidden');
+        const loadButton = document.getElementById('loadTrendingBtn');
+        if (loadButton) loadButton.disabled = false;
+    }
 }
 
 async function persistUserProfileSilently() {
@@ -569,7 +615,7 @@ async function saveCandidateToWatchlist(candidate, button = null) {
     }
 
     try {
-        const providers = await fetchIndiaProviders(candidate.mediaType, candidate.id);
+        const providers = await fetchCandidatePlatforms(candidate.mediaType, candidate.id);
         if (currentUser?.uid !== user.uid) throw new Error('Your sign-in changed. Please search again.');
         await db.collection('watchlist').add({
             tmdbId: candidate.id,
@@ -582,9 +628,7 @@ async function saveCandidateToWatchlist(candidate, button = null) {
             language: candidate.language,
             poster: candidate.poster,
             overview: candidate.overview || '',
-            platform: providers.platform,
-            platforms: providers.platforms,
-            freePlatforms: providers.freePlatforms,
+            ...providers,
             watched: false,
             addedBy: user.displayName || user.email,
             userId: user.uid,
@@ -606,7 +650,14 @@ async function refreshMetadata(docId) {
     const item = currentWatchlistItems.find(i => i.docId === docId);
     if (!db || !item) return;
 
-    const metadata = await fetchTMDBDetails(item.title);
+    const uid = currentUser?.uid;
+    const region = getActiveRegion();
+    const metadata = await fetchTMDBDetails(item.title, item.type, item.tmdbId, region);
+    if (currentUser?.uid !== uid) return;
+    if (getActiveRegion() !== region) {
+        showToast('Your streaming region changed. Refresh the title again.', 'info');
+        return;
+    }
     if (!metadata.valid) {
         showToast(metadata.error, 'error');
         return;
@@ -614,6 +665,7 @@ async function refreshMetadata(docId) {
 
     const { valid, ...updates } = metadata;
     await db.collection('watchlist').doc(docId).update(updates);
+    if (activePreviewItem?.docId === docId) openDetailPreview({ ...activePreviewItem, ...updates }, true);
     showToast('Title details refreshed.');
 }
 

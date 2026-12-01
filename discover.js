@@ -75,6 +75,7 @@ function initDiscoverPresets() {
 }
 
 async function loadAIPicksRecommendations(forceRefresh = false) {
+    const region = getActiveRegion();
     const shelf = document.getElementById('trendingShelf');
     if (!shelf) return;
     discoverMode = 'ai';
@@ -91,7 +92,7 @@ async function loadAIPicksRecommendations(forceRefresh = false) {
     const dismissedTitles = cleanBucket((userProfile.dismissedTitles || []).map(title => ({ title })));
     const excludeTitles = cleanBucket([...currentWatchlistItems.map(item => ({ title: item.title })), ...dismissedTitles].map(item => ({ title: item.title })));
     const moodPrompt = document.getElementById('aiMoodInput')?.value.trim() || '';
-    const signature = JSON.stringify({ moodPrompt: moodPrompt.toLocaleLowerCase(), loved: lovedTitles.map(title => title.toLocaleLowerCase()).sort(), dismissed: dismissedTitles.map(title => title.toLocaleLowerCase()).sort() });
+    const signature = JSON.stringify({ region, moodPrompt: moodPrompt.toLocaleLowerCase(), loved: lovedTitles.map(title => title.toLocaleLowerCase()).sort(), dismissed: dismissedTitles.map(title => title.toLocaleLowerCase()).sort() });
     if (forceRefresh) aiPicksCache.clear();
     if (!forceRefresh && aiPicksCache.has(signature)) {
         const cached = aiPicksCache.get(signature).filter(candidate => !isAlreadyInWatchlist(candidate) && !userProfile.dismissedIds.includes(String(candidate.id)));
@@ -105,7 +106,7 @@ async function loadAIPicksRecommendations(forceRefresh = false) {
         const response = await fetch(workerUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ lovedTitles, savedToWatch, dismissedTitles, languages: userProfile.languages || [], genres: userProfile.genres || [], subscriptions: userProfile.subscriptions || [], excludeTitles, moodPrompt })
+            body: JSON.stringify({ lovedTitles, savedToWatch, dismissedTitles, languages: userProfile.languages || [], genres: userProfile.genres || [], subscriptions: userProfile.subscriptions || [], excludeTitles, moodPrompt, region })
         });
         if (!response.ok) throw new Error('AI request failed.');
         const payload = await response.json();
@@ -129,17 +130,13 @@ async function loadAIPicksRecommendations(forceRefresh = false) {
         const candidates = [...new Map(enrichedResults.flatMap(result => result.status === 'fulfilled' && result.value ? [result.value] : []).map(candidate => [`${candidate.mediaType}:${candidate.id}`, candidate])).values()]
             .filter(candidate => !isAlreadyInWatchlist(candidate) && !userProfile.dismissedIds.includes(String(candidate.id))).slice(0, 10);
         if (!candidates.length) throw new Error('AI titles could not be matched in TMDB.');
-        aiPicksCache.set(signature, candidates.map(candidate => ({ ...candidate })));
-            renderTrendingShelf(candidates);
+        renderTrendingShelf(candidates);
         document.getElementById('loadMoreTrendingBtn')?.classList.add('hidden');
         await Promise.all(candidates.map(async candidate => {
-            const providers = await fetchCandidateIndiaPlatforms(candidate.mediaType, candidate.id);
-            candidate.platforms = providers.platforms;
-            candidate.freePlatforms = providers.freePlatforms;
-            candidate.platform = providers.platform;
+            Object.assign(candidate, await fetchCandidatePlatforms(candidate.mediaType, candidate.id, region));
             if (requestToken === trendingLoadToken) updateTrendingPlatformBadge(candidate);
         }));
-        aiPicksCache.set(signature, candidates.map(candidate => ({ ...candidate })));
+        if (requestToken === trendingLoadToken) aiPicksCache.set(signature, candidates.map(candidate => ({ ...candidate })));
     } catch (error) {
         if (requestToken !== trendingLoadToken) return;
         showToast('AI Picks are unavailable right now. Showing your personalized picks instead.', 'info');
@@ -386,6 +383,7 @@ function resetTrendingDiscover() {
 }
 
 async function loadPersonalizedRecommendations() {
+    const region = getActiveRegion();
     const shelf = document.getElementById('trendingShelf');
     if (!shelf) return;
     discoverMode = 'profile';
@@ -430,10 +428,7 @@ async function loadPersonalizedRecommendations() {
         renderTrendingShelf(unique);
         document.getElementById('loadMoreTrendingBtn')?.classList.add('hidden');
         await Promise.all(unique.map(async candidate => {
-            const providers = await fetchCandidateIndiaPlatforms(candidate.mediaType, candidate.id);
-            candidate.platforms = providers.platforms;
-            candidate.freePlatforms = providers.freePlatforms;
-            candidate.platform = providers.platform;
+            Object.assign(candidate, await fetchCandidatePlatforms(candidate.mediaType, candidate.id, region));
             if (requestToken === trendingLoadToken) updateTrendingPlatformBadge(candidate);
         }));
     } catch (error) {
@@ -447,6 +442,7 @@ function loadMoreTrending() {
 }
 
 async function loadTrendingDiscover() {
+    const region = getActiveRegion();
     const shelf = document.getElementById('trendingShelf');
     const button = document.getElementById('loadTrendingBtn');
     const loadMoreButton = document.getElementById('loadMoreTrendingBtn');
@@ -462,7 +458,7 @@ async function loadTrendingDiscover() {
     const page = trendingPage;
     const append = page > 1;
     const profileCacheKey = `${profile.subscriptions.join(',')}|${profile.languages.join(',')}`;
-    const cacheKey = `${type}|${selectedGenres.slice().sort().join(',')}|${selectedLanguages.slice().sort().join(',')}|${selectedPlatforms.slice().sort().join(',')}|${freshness}|${sort}|${profileCacheKey}|${page}`;
+    const cacheKey = `${region}|${type}|${selectedGenres.slice().sort().join(',')}|${selectedLanguages.slice().sort().join(',')}|${selectedPlatforms.slice().sort().join(',')}|${freshness}|${sort}|${profileCacheKey}|${page}`;
     const requestToken = ++trendingLoadToken;
 
     if (trendingCache.has(cacheKey)) {
@@ -473,11 +469,9 @@ async function loadTrendingDiscover() {
         );
         renderTrendingShelf(cachedCandidates, append);
         cachedCandidates.filter(candidate => !candidate.platform).forEach(candidate => {
-            fetchCandidateIndiaPlatforms(candidate.mediaType, candidate.id).then(providers => {
-                candidate.platforms = providers.platforms;
-                candidate.freePlatforms = providers.freePlatforms;
-                candidate.platform = providers.platform;
-                updateTrendingPlatformBadge(candidate);
+            fetchCandidatePlatforms(candidate.mediaType, candidate.id, region).then(providers => {
+                Object.assign(candidate, providers);
+                if (requestToken === trendingLoadToken) updateTrendingPlatformBadge(candidate);
             });
         });
         return;
@@ -497,12 +491,11 @@ async function loadTrendingDiscover() {
         ])];
         let providerIds = '';
         if (platformNames.length > 0) {
-            const providerMap = await fetchIndiaWatchProviderMap();
+            const providerMap = await fetchWatchProviderMap(region);
             providerIds = [...new Set(platformNames.flatMap(service =>
                 (providerMap.get(normalizePlatformName(service)) || '').split('|').filter(Boolean)
             ))].join('|');
             if (!providerIds) {
-                trendingCache.set(cacheKey, []);
                 if (requestToken === trendingLoadToken) renderTrendingShelf([], append);
                 return;
             }
@@ -534,7 +527,7 @@ async function loadTrendingDiscover() {
         const settledResultSets = await Promise.allSettled(queryJobs.map(async ({ mediaType, languageCode }) => {
             const fetchWindow = async months => {
                 const params = new URLSearchParams({
-                    watch_region: 'IN', with_watch_monetization_types: 'flatrate',
+                    watch_region: region, with_watch_monetization_types: 'flatrate',
                     'vote_count.gte': freshness === '6m' && lowerVoteCount ? '1' : '10',
                     sort_by: sort === 'newest' ? (mediaType === 'movie' ? 'primary_release_date.desc' : 'first_air_date.desc') : 'popularity.desc'
                 });
@@ -565,9 +558,10 @@ async function loadTrendingDiscover() {
             }
             return { languageCode, candidates };
         }));
+        if (requestToken !== trendingLoadToken) return;
         const resultSets = settledResultSets.filter(result => result.status === 'fulfilled').map(result => result.value);
         settledResultSets.filter(result => result.status === 'rejected').forEach(result => console.warn('A Discover media query failed.', result.reason));
-        if (!resultSets.length) throw new Error('All India Discover queries failed.');
+        if (!resultSets.length) throw new Error(`All Discover queries failed for ${region}.`);
         if (widenedForResults && freshnessNote) {
             freshnessNote.textContent = 'Expanded to last 12 months for more results';
             freshnessNote.classList.remove('hidden');
@@ -611,24 +605,18 @@ async function loadTrendingDiscover() {
                 candidate.platforms = [platformNames[0]];
             });
         }
-        if (requestToken === trendingLoadToken) renderTrendingShelf(candidates, append);
-        {
-            Promise.all(candidates.map(async candidate => {
-                const providers = await fetchCandidateIndiaPlatforms(candidate.mediaType, candidate.id);
-                candidate.platforms = providers.platforms;
-                candidate.freePlatforms = providers.freePlatforms;
-                const normalizedAvailable = providers.platforms.map(normalizePlatformName);
-                const preferredPlatform = wantsMySubs
-                    ? profile.subscriptions.find(subscription => normalizedAvailable.includes(normalizePlatformName(subscription)))
-                    : platformNames.find(subscription => normalizedAvailable.includes(normalizePlatformName(subscription)));
-                candidate.platform = preferredPlatform ? normalizePlatformName(preferredPlatform) : providers.platform;
-                if (requestToken === trendingLoadToken) updateTrendingPlatformBadge(candidate);
-            })).then(() => trendingCache.set(cacheKey, candidates));
-        }
+        renderTrendingShelf(candidates, append);
+        Promise.all(candidates.map(async candidate => {
+            const providers = await fetchCandidatePlatforms(candidate.mediaType, candidate.id, region);
+            Object.assign(candidate, providers);
+            const preferredPlatform = platformNames.find(service => providers.platforms.includes(normalizePlatformName(service)));
+            if (preferredPlatform) candidate.platform = normalizePlatformName(preferredPlatform);
+            if (requestToken === trendingLoadToken) updateTrendingPlatformBadge(candidate);
+        }));
     } catch (error) {
         if (requestToken === trendingLoadToken) {
-            if (!append) shelf.textContent = `Could not load India discovery: ${error.message}`;
-            else console.warn('Could not load more India discovery results.', error);
+            if (!append) shelf.textContent = `Could not load Discover for ${region}: ${error.message}`;
+            else console.warn(`Could not load more Discover results for ${region}.`, error);
         }
     } finally {
         if (requestToken === trendingLoadToken && button) button.disabled = false;
@@ -651,7 +639,7 @@ function updateTrendingPlatformBadge(candidate) {
     const badge = card?.querySelector('[data-platform-badge]');
     if (!badge) return;
     const isFree = !(candidate.platforms || []).length && (candidate.freePlatforms || []).length > 0;
-    const platform = candidate.platform || 'Not Streaming in IN';
+    const platform = candidate.platform || `Not Streaming in ${getActiveRegion()}`;
     badge.textContent = isFree ? `🆓 ${platform}` : platform;
     badge.className = `absolute top-2 right-2 max-w-[85%] truncate rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase text-white shadow-md ${isFree ? 'bg-emerald-600' : getPlatformBadgeClass(platform)}`;
 }

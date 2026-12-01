@@ -1,6 +1,16 @@
 # Project Context: Watchlist Studio
 
-**Current version: v2.21.7**
+**Current version: v2.22.0**
+
+### v2.22.0 Multi-region streaming
+
+- **Status.** Implemented in the browser and Cloudflare Worker source. Live GitHub Pages and Worker verification is pending deployment.
+- **Profile.** Profile & Preferences offers India (IN), United States (US), Canada (CA), and Germany (DE). Subscription checkboxes follow the selected country's services. The active region and subscriptions are saved to `users/{uid}` and its local storage fallback. Profiles without a region default to India.
+- **Streaming and Discover.** TMDB provider maps are cached per region. Title lookups include paid, free, and ad-supported services where applicable. Discover and Pick Tonight use the selected region. Saving preferences clears Discover and AI Picks caches. Library cards keep their saved availability, marked with its country code when it differs from the active country. Legacy cards use India, and Refresh Metadata saves providers for the active region.
+- **AI Curator.** Discover sends the active region to `POST /ai/recommend`. The Worker maps supported codes to country names and asks Gemini to use the corresponding catalog and streaming context.
+- **API and storage functions.** `api.js` defines `REGION_CONFIG`, `getRegionConfig()`, `getActiveRegion()`, `fetchWatchProviderMap()`, `fetchCandidatePlatforms()`, and `mapTMDBTitle()`. It updates `normalizePlatformName()`, `getPlatformBadgeClass()`, `fetchTMDBDetails()`, and `fetchTMDBTitleById()`. `store.js` adds `refreshRegionViews()` and updates `normalizeUserProfile()`, `loadUserProfile()`, `openProfileModal()`, `saveUserProfile()`, `openIncomingAddPreview()`, `saveCandidateToWatchlist()`, and `refreshMetadata()`.
+- **Browser and Worker functions.** `library.js` adds `getItemPlatformRegion()` and `renderDiscoverPlatformFilters()`, and updates `itemIsOnSubscribedOTT()`, `initMultiSelectFilters()`, `populateFilterDropdowns()`, and `renderGroupCards()`. `modals.js` adds `renderRegionSubscriptions()` and updates `openDetailPreview()`, `renderTonightWatchlistPicks()`, `fetchTonightAvailability()`, `setTonightAvailabilityBadge()`, `generateTonightPicks()`, `generateTonightFreshPicks()`, and `renderTonightFreshPicks()`. `discover.js` updates `loadTrendingDiscover()`, `loadPersonalizedRecommendations()`, `loadAIPicksRecommendations()`, and `updateTrendingPlatformBadge()`. `worker.js` updates `handleAiRecommendations()` and `buildAiRecommendationPrompt()`. `tour.js` includes the release in `APP_UPDATES`.
+- **Next steps.** Deploy the Worker with the GitHub Pages update. Check region persistence, subscription chips, Refresh Metadata on a pre-v2.22.0 title, Discover, Pick Tonight, and AI Picks across all four countries. The next backlog item is **v2.23.0 4-Friend Watch Circle**.
 
 ### v2.21.7 Mobile Google sign-in
 
@@ -41,7 +51,7 @@
 
 ## 1. Project Vision
 
-Watchlist Studio is a personal media discovery and tracking app. It helps users collect movie and TV recommendations, find India streaming availability, and track ratings, genres, language, and watched status.
+Watchlist Studio is a personal media discovery and tracking app. It helps users collect movie and TV recommendations, find streaming availability in India, the US, Canada, and Germany, and track ratings, genres, language, and watched status.
 
 ## 2. Current Stack and Files
 
@@ -244,9 +254,9 @@ Watchlist Studio is a personal media discovery and tracking app. It helps users 
 - `worker.js` — Cloudflare Worker source; keeps the TMDB API key server-side and retries transient TMDB failures.
 - `manifest.json` — installable web app name, launch URL, standalone display mode, and colors.
 - `index.html` — splash, dashboard views, controls, modals, feedback link, and ordered classic scripts.
-- `api.js` — TMDB URL and details helpers, title searches, trailers, platform aliases, and India provider lookups.
+- `api.js` — TMDB URL and details helpers, title searches, trailers, platform aliases, and regional provider lookups.
 - `store.js` — Firebase initialization, auth listener, user profile, shared lists, analytics, errors, and watchlist mutations.
-- `discover.js` — India discovery, taste wizard, and in-memory AI Picks cache.
+- `discover.js` — regional discovery, taste wizard, and in-memory AI Picks cache.
 - `tour.js` — guided tour and What's New release history.
 - `library.js` — Library filters, watchlist rendering, batch management, title search, and bulk import.
 - `modals.js` — shared modal controls, toasts, detail previews, and Pick Tonight.
@@ -255,18 +265,18 @@ Watchlist Studio is a personal media discovery and tracking app. It helps users 
 
 ### Key functions by file
 
-- API: `buildTMDBUrl`, `searchTMDBCandidates`, `fetchTMDBDetails`, `fetchTMDBTrailerUrl`, `fetchTMDBTitleById`, `fetchIndiaWatchProviderMap`, `fetchCandidateIndiaPlatforms`.
+- API: `buildTMDBUrl`, `searchTMDBCandidates`, `fetchTMDBDetails`, `fetchTMDBTrailerUrl`, `fetchTMDBTitleById`, `getActiveRegion`, `fetchWatchProviderMap`, `fetchCandidatePlatforms`.
 - Store: `initializeAuthStateListener`, `setupFirebaseListener`, `loadUserProfile`, `saveUserProfile`, `saveCandidateToWatchlist`, `joinSharedList`, `trackEvent`, `logAppError`, `openIncomingAddPreview`.
 - Discover: `loadTrendingDiscover`, `loadPersonalizedRecommendations`, `loadAIPicksRecommendations`, `openTasteOnboardingModal`, `loadTastePairPage`, `resetTrendingDiscover`.
 - Tour: `startWatchlistTour`, `showWatchlistTourStep`, `endWatchlistTour`, `APP_UPDATES`, `getRecentUpdates`, `openWhatsNewModal`.
 - UI and library: `switchView`, `showToast`, `openDetailPreview`, `shareActivePreview`, `surpriseMe`, `getFilteredLibraryItems`, `populateFilterDropdowns`, `renderWatchlist`, `renderGroupedCards`, `renderGroupCards`, `bulkUploadItems`.
-- Pick Tonight: `openPickTonightModal`, `generateTonightPicks`, `generateTonightFreshPicks`, `rerollTonightPicks`, `renderTonightWatchlistPicks`, `renderTonightFreshPicks`, `normalizeTonightCandidate`, `isTonightCandidateRenderable`, `isCandidateStreamableForUser`, `setTonightAvailabilityBadge`, `fetchTonightIndiaAvailability`, `isAlreadyInWatchlist` (hardened).
+- Pick Tonight: `openPickTonightModal`, `generateTonightPicks`, `generateTonightFreshPicks`, `rerollTonightPicks`, `renderTonightWatchlistPicks`, `renderTonightFreshPicks`, `normalizeTonightCandidate`, `isTonightCandidateRenderable`, `isCandidateStreamableForUser`, `setTonightAvailabilityBadge`, `fetchTonightAvailability`, `isAlreadyInWatchlist`.
 - Pick Tonight DOM IDs: `#pickTonightBtn`, `#pickTonightModal`, `#pickTonightBody`, `#tonightWatchlistSection`, `#tonightWatchlistResults`, `#tonightFreshResults`, `#rerollTonightBtn`, `#closePickTonightBtn`, `#closePickTonightBackdrop`.
 
 ## 5. Remaining Next Steps
 
-- **Known issues:** TMDB can still return fewer than two eligible titles if popular results lack required card metadata or all results are already saved/dismissed; the broadened movie and TV fallback greatly reduces this case.
-- **v2.22.0 US + India Region Switcher.**
+- **Known issues.** Pick Tonight can return fewer than two fresh picks when the regional catalog is sparse, titles lack card metadata, or the available titles are already saved or dismissed. TMDB and JustWatch coverage varies by country and service.
+- Verify all four regions live after publishing GitHub Pages and deploying the Worker.
 - **v2.23.0 4-Friend Watch Circle.**
 
 

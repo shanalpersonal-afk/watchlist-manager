@@ -23,63 +23,97 @@ function buildTMDBUrl(endpointPath, queryParams = {}) {
     return `${baseUrl}/3${normalizedEndpoint}${query ? `?${query}` : ''}`;
 }
 
+// Streaming countries and the subscription options shown in each one.
+const REGION_CONFIG = {
+    IN: { code: 'IN', label: '🇮🇳 India', countryName: 'India', otts: ['Netflix', 'Prime Video', 'Disney+ Hotstar', 'JioCinema', 'Zee5', 'SonyLIV'] },
+    US: { code: 'US', label: '🇺🇸 United States', countryName: 'United States', otts: ['Netflix', 'Prime Video', 'Hulu', 'Max', 'Disney+', 'Apple TV+', 'Peacock', 'Paramount+'] },
+    CA: { code: 'CA', label: '🇨🇦 Canada', countryName: 'Canada', otts: ['Netflix', 'Prime Video', 'Crave', 'Disney+', 'Apple TV+', 'Paramount+', 'CBC Gem'] },
+    DE: { code: 'DE', label: '🇩🇪 Germany', countryName: 'Germany', otts: ['Netflix', 'Prime Video', 'Disney+', 'WOW', 'RTL+', 'Joyn', 'Apple TV+'] }
+};
+
+function getRegionConfig(region) {
+    return Object.prototype.hasOwnProperty.call(REGION_CONFIG, region) ? REGION_CONFIG[region] : REGION_CONFIG.IN;
+}
+
+function getActiveRegion() {
+    return getRegionConfig(currentUser && userProfileUid === currentUser.uid ? userProfile.region : undefined).code;
+}
+
+// Match TMDB names and common service variants to the profile options.
+const PLATFORM_ALIASES = [
+    [/^netflix\b/i, 'Netflix', 'badge-netflix'],
+    [/^(?:amazon\s+prime|prime\s+video)\b/i, 'Prime Video', 'badge-prime'],
+    [/hotstar/i, 'Disney+ Hotstar', 'badge-hotstar'],
+    [/^disney\s*(?:\+|plus)(?:$|\s)/i, 'Disney+', 'badge-disney'],
+    [/^jio\s*cinema\b/i, 'JioCinema', 'badge-jiocinema'],
+    [/^zee5\b/i, 'Zee5', 'badge-zee5'],
+    [/^sony\s*liv\b/i, 'SonyLIV', 'badge-sonyliv'],
+    [/^hulu\b/i, 'Hulu', 'badge-hulu'],
+    [/^(?:hbo\s+)?max(?:$|\s)/i, 'Max', 'badge-max'],
+    [/^crave\b/i, 'Crave', 'badge-crave'],
+    [/^wow$/i, 'WOW', 'badge-wow'],
+    [/^rtl\s*(?:\+|plus)(?:$|\s)|^tvnow\b/i, 'RTL+', 'badge-rtl'],
+    [/^joyn(?:$|\s|\+)/i, 'Joyn', 'badge-joyn'],
+    [/^apple\s+tv(?:$|\s*(?:\+|plus)(?:$|\s))/i, 'Apple TV+', 'badge-apple-tv'],
+    [/^peacock\b/i, 'Peacock', 'badge-peacock'],
+    [/^paramount\s*(?:\+|plus)(?:$|\s)/i, 'Paramount+', 'badge-paramount'],
+    [/^cbc\s+gem\b/i, 'CBC Gem', 'badge-cbc']
+];
+
 function normalizePlatformName(name) {
-    if (!name) return 'Not Streaming in IN';
-    const lower = name.toLowerCase();
-    if (lower.includes('amazon prime') || lower.includes('prime video')) return 'Prime Video';
-    if (lower.includes('disney') || lower.includes('hotstar')) return 'Disney+ Hotstar';
-    if (lower.includes('netflix')) return 'Netflix';
-    if (lower.includes('jio')) return 'JioCinema';
-    if (lower.includes('zee5')) return 'Zee5';
-    if (lower.includes('sonyliv')) return 'SonyLIV';
-    return name;
+    if (!name) return `Not Streaming in ${getActiveRegion()}`;
+    const label = name.trim();
+    return PLATFORM_ALIASES.find(([pattern]) => pattern.test(label))?.[1] || label;
 }
 
 function getPlatformBadgeClass(platform) {
-    if (!platform) return 'bg-slate-700';
-    const p = platform.toLowerCase();
-    if (p.includes('netflix')) return 'badge-netflix';
-    if (p.includes('prime')) return 'badge-prime';
-    if (p.includes('hotstar') || p.includes('disney')) return 'badge-hotstar';
-    if (p.includes('jio')) return 'badge-jiocinema';
-    return 'bg-slate-700';
+    const normalizedPlatform = normalizePlatformName(platform);
+    return PLATFORM_ALIASES.find(([, name]) => name === normalizedPlatform)?.[2] || 'bg-slate-700';
 }
 
-async function fetchIndiaWatchProviderMap() {
-    if (!indiaWatchProviderMapPromise) {
-        indiaWatchProviderMapPromise = (async () => {
-            const response = await fetch(buildTMDBUrl('/watch/providers/movie', { watch_region: 'IN' }));
-            if (!response.ok) throw new Error(`TMDB provider lookup returned ${response.status}.`);
-            const data = await response.json();
+const watchProviderMaps = new Map();
+
+async function fetchWatchProviderMap(region = getActiveRegion()) {
+    if (!watchProviderMaps.has(region)) {
+        const providerMap = (async () => {
+            const results = await Promise.allSettled(['movie', 'tv'].map(async mediaType => {
+                const response = await fetch(buildTMDBUrl(`/watch/providers/${mediaType}`, { watch_region: region }));
+                if (!response.ok) throw new Error(`TMDB provider lookup returned ${response.status}.`);
+                return (await response.json()).results || [];
+            }));
             const providerIdsByName = new Map();
-
-            (data.results || []).forEach(provider => {
-                const normalizedName = normalizePlatformName(provider.provider_name);
-                if (!providerIdsByName.has(normalizedName)) providerIdsByName.set(normalizedName, new Set());
-                providerIdsByName.get(normalizedName).add(String(provider.provider_id));
+            results.forEach(result => {
+                if (result.status === 'rejected') {
+                    console.warn(`Could not load TMDB watch providers for ${region}.`, result.reason);
+                    watchProviderMaps.delete(region);
+                    return;
+                }
+                result.value.forEach(provider => {
+                    const name = normalizePlatformName(provider.provider_name);
+                    if (!providerIdsByName.has(name)) providerIdsByName.set(name, new Set());
+                    providerIdsByName.get(name).add(String(provider.provider_id));
+                });
             });
-
-            return new Map([...providerIdsByName.entries()].map(([name, ids]) => [name, [...ids].join('|')]));
-        })().catch(error => {
-            console.warn('Could not load TMDB India watch providers.', error);
-            return new Map();
-        });
+            return new Map([...providerIdsByName].map(([name, ids]) => [name, [...ids].join('|')]));
+        })();
+        watchProviderMaps.set(region, providerMap);
     }
-    return indiaWatchProviderMapPromise;
+    return watchProviderMaps.get(region);
 }
 
-async function fetchCandidateIndiaPlatforms(mediaType, id) {
+async function fetchCandidatePlatforms(mediaType, id, region = getActiveRegion()) {
     try {
         const response = await fetch(buildTMDBUrl(`/${mediaType}/${id}/watch/providers`));
         if (!response.ok) throw new Error(`TMDB provider lookup returned ${response.status}.`);
         const data = await response.json();
-        const indiaProviders = data.results?.IN || {};
-        const platforms = [...new Set((indiaProviders.flatrate || []).map(provider => normalizePlatformName(provider.provider_name)))];
-        const freePlatforms = [...new Set([...(indiaProviders.free || []), ...(indiaProviders.ads || [])].map(provider => normalizePlatformName(provider.provider_name)))];
-        return { platforms, freePlatforms, platform: platforms[0] || (freePlatforms.length ? `Free: ${freePlatforms[0]}` : 'Not Streaming in IN') };
+        const providers = data.results?.[region] || {};
+        const platforms = [...new Set((providers.flatrate || []).map(provider => normalizePlatformName(provider.provider_name)))];
+        const freePlatforms = [...new Set([...(providers.free || []), ...(providers.ads || [])].map(provider => normalizePlatformName(provider.provider_name)))];
+        const platform = platforms[0] || (freePlatforms.length ? `Free: ${freePlatforms[0]}` : `Not Streaming in ${region}`);
+        return { platforms, freePlatforms, platform, platformRegion: region };
     } catch (error) {
-        console.warn(`Could not load India platforms for ${mediaType} ${id}.`, error);
-        return { platforms: [], freePlatforms: [], platform: 'Not Streaming in IN' };
+        console.warn(`Could not load platforms for ${mediaType} ${id} in ${region}.`, error);
+        return { platforms: [], freePlatforms: [], platform: `Not Streaming in ${region}`, platformRegion: null };
     }
 }
 
@@ -120,61 +154,30 @@ async function searchTMDBCandidates(query) {
         });
 }
 
-async function fetchTMDBDetails(queryTitle) {
+async function fetchTMDBDetails(queryTitle, mediaType, tmdbId, region = getActiveRegion()) {
     const cleanTitle = queryTitle.trim();
     try {
-        const searchRes = await fetch(buildTMDBUrl('/search/multi', { query: cleanTitle }));
-        const searchData = await searchRes.json();
-        const results = (searchData.results || []).filter(result => result.media_type === 'movie' || result.media_type === 'tv');
-        const normalizedTitle = cleanTitle.toLocaleLowerCase();
-        const exactMatch = results.find(result => [
-            result.title,
-            result.name,
-            result.original_title,
-            result.original_name
-        ].some(candidate => candidate && candidate.trim().toLocaleLowerCase() === normalizedTitle));
-        const match = exactMatch || results.slice().sort((a, b) => (b.popularity || 0) - (a.popularity || 0))[0];
-        const mediaType = match?.media_type;
-
-        if (match) {
-            const displayTitle = match.title || match.name;
-            const releaseYear = (match.release_date || match.first_air_date || '').split('-')[0] || 'N/A';
-            const posterUrl = match.poster_path ? `https://image.tmdb.org/t/p/w200${match.poster_path}` : null;
-            const ratingVal = match.vote_average ? match.vote_average.toFixed(1) : 'N/A';
-            
-            // Language Extraction
-            const langCode = match.original_language;
-            const languageName = langCode ? (LANGUAGE_NAMES[langCode] || langCode.toUpperCase()) : 'Unknown Language';
-
-            let primaryGenre = match.genre_ids ? (TMDB_GENRES[match.genre_ids[0]] || 'General') : 'General';
-
-            let indiaPlatforms = [];
-            let freePlatforms = [];
-            try {
-                const providerRes = await fetch(buildTMDBUrl(`/${mediaType}/${match.id}/watch/providers`));
-                const providerData = await providerRes.json();
-                const indiaProviders = providerData.results?.IN || {};
-                indiaPlatforms = [...new Set((indiaProviders.flatrate || []).map(p => normalizePlatformName(p.provider_name)))];
-                freePlatforms = [...new Set([...(indiaProviders.free || []), ...(indiaProviders.ads || [])].map(p => normalizePlatformName(p.provider_name)))];
-            } catch (e) {}
-
-            return {
-                valid: true,
-                title: displayTitle,
-                type: mediaType,
-                typeLabel: mediaType === 'tv' ? '📺 TV Show' : '🎬 Movie',
-                year: releaseYear,
-                genre: primaryGenre,
-                rating: ratingVal,
-                language: languageName, // Saves original language name
-                platform: indiaPlatforms[0] || (freePlatforms.length ? `Free: ${freePlatforms[0]}` : 'Not Streaming in IN'),
-                platforms: indiaPlatforms,
-                freePlatforms,
-                poster: posterUrl,
-                overview: match.overview || ''
-            };
+        let match;
+        if (tmdbId && (mediaType === 'movie' || mediaType === 'tv')) {
+            match = await fetchTMDBTitleById(mediaType, tmdbId);
+        } else {
+            const response = await fetch(buildTMDBUrl('/search/multi', { query: cleanTitle }));
+            if (!response.ok) throw new Error(`TMDB search failed (${response.status}).`);
+            const data = await response.json();
+            const results = (data.results || []).filter(result => result.media_type === 'movie' || result.media_type === 'tv');
+            const normalizedTitle = cleanTitle.toLocaleLowerCase();
+            const exactMatch = results.find(result => [result.title, result.name, result.original_title, result.original_name]
+                .some(title => title && title.trim().toLocaleLowerCase() === normalizedTitle));
+            const result = exactMatch || results.sort((a, b) => (b.popularity || 0) - (a.popularity || 0))[0];
+            if (result) match = mapTMDBTitle(result, result.media_type);
         }
-    } catch (err) {}
+        if (match) {
+            const providers = await fetchCandidatePlatforms(match.mediaType, match.id, region);
+            if (!providers.platformRegion) return { valid: false, error: `Could not refresh streaming availability for ${region}.` };
+            const { id, mediaType: type, popularity, ...details } = match;
+            return { valid: true, tmdbId: id, type, typeLabel: type === 'tv' ? '📺 TV Show' : '🎬 Movie', ...details, ...providers };
+        }
+    } catch (error) { /* Report unavailable metadata to the caller. */ }
     return { valid: false, error: `Could not find "${cleanTitle}".` };
 }
 
@@ -198,12 +201,15 @@ async function fetchTMDBTitleById(mediaType, tmdbId) {
     const type = mediaType === 'tv' ? 'tv' : 'movie';
     const response = await fetch(buildTMDBUrl(`/${type}/${encodeURIComponent(tmdbId)}`));
     if (!response.ok) throw new Error('Shared title could not be loaded.');
-    const result = await response.json();
-    const genreId = result.genres?.[0]?.id;
+    return mapTMDBTitle(await response.json(), type);
+}
+
+function mapTMDBTitle(result, mediaType) {
+    const genreId = result.genres?.[0]?.id || result.genre_ids?.[0];
     const languageCode = result.original_language;
     return {
         id: result.id,
-        mediaType: type,
+        mediaType,
         title: result.title || result.name || 'Untitled',
         year: (result.release_date || result.first_air_date || '').split('-')[0] || 'N/A',
         rating: result.vote_average ? Number(result.vote_average).toFixed(1) : 'N/A',

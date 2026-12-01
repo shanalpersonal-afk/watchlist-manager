@@ -27,6 +27,24 @@ function hideModal(id) {
     syncModalBodyScroll();
 }
 
+// Build the subscription checkboxes for the selected country.
+function renderRegionSubscriptions(regionCode, subscriptions = getUserSubscriptions()) {
+    const container = document.getElementById('profileSubscriptionOptions');
+    if (!container) return;
+    container.replaceChildren(...getRegionConfig(regionCode).otts.map(service => {
+        const label = document.createElement('label');
+        label.className = 'flex items-center gap-2';
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.className = 'accent-sky-500';
+        input.dataset.profileGroup = 'subscriptions';
+        input.dataset.profileValue = service;
+        input.checked = subscriptions.includes(service);
+        label.append(input, service);
+        return label;
+    }));
+}
+
 // Toggle the responsive Filter & Sort sheet.
 function toggleFilterDrawer() {
     const drawer = document.getElementById('filterDrawer');
@@ -134,23 +152,28 @@ async function openDetailPreview(item, isSaved = Boolean(item?.docId)) {
     overview.textContent = item.overview || 'No synopsis is available for this title.';
     aiReason?.classList.toggle('hidden', !item.aiReason);
     if (aiReason) aiReason.textContent = item.aiReason ? `🤖 AI Pick: ${item.aiReason}` : '';
-    const renderProviders = () => {
-        const paid = item.platforms || [];
-        const free = item.freePlatforms || [];
-        platforms.textContent = [paid.length ? `🇮🇳 Subscription OTTs: ${paid.join(', ')}` : '', free.length ? `🆓 Free / With Ads: ${free.join(', ')}` : ''].filter(Boolean).join(' · ') || '🇮🇳 India OTTs: Not available';
+    const region = getActiveRegion();
+    const renderProviders = (availability, providerRegion) => {
+        const paid = availability.platforms || (availability.platform && !availability.platform.startsWith('Not Streaming') && !availability.platform.startsWith('Free: ') ? [availability.platform] : []);
+        const free = availability.freePlatforms || [];
+        const services = [
+            paid.length ? `Subscription OTTs: ${paid.join(', ')}` : '',
+            free.length ? `🆓 Free / With Ads: ${free.join(', ')}` : ''
+        ].filter(Boolean);
+        platforms.textContent = services.length
+            ? `${getRegionConfig(providerRegion).label} · ${services.join(' · ')}`
+            : `Not Streaming in ${providerRegion}`;
     };
-    renderProviders();
+    const savedRegion = isSaved ? getItemPlatformRegion(item) : item.platformRegion;
+    renderProviders(item, savedRegion || region);
     action.textContent = isSaved ? (item.watched ? '↩️ Mark To Watch' : '✓ Mark Watched') : '+ Add to Watchlist';
     manageActions?.classList.toggle('hidden', !isSaved);
-    if ((!Array.isArray(item.platforms) || !Array.isArray(item.freePlatforms)) && (item.id || item.tmdbId)) {
-        platforms.textContent = '🇮🇳 India OTTs: Loading…';
-        const mediaType = item.mediaType || item.type;
-        const providerNames = await fetchCandidateIndiaPlatforms(mediaType, item.id || item.tmdbId);
-        if (activePreviewItem === item) {
-            item.platforms = providerNames.platforms;
-            item.freePlatforms = providerNames.freePlatforms;
-            if (!item.platform || item.platform === 'Not Streaming in IN') item.platform = providerNames.platform;
-            renderProviders();
+    if (tmdbId && (savedRegion !== region || !Array.isArray(item.platforms) || !Array.isArray(item.freePlatforms))) {
+        platforms.textContent = `Loading streaming availability for ${getRegionConfig(region).countryName}…`;
+        const availability = await fetchCandidatePlatforms(mediaType, tmdbId, region);
+        if (activePreviewItem === item && getActiveRegion() === region) {
+            if (availability.platformRegion) renderProviders(availability, region);
+            else platforms.textContent = `Could not load streaming availability for ${getRegionConfig(region).countryName}.`;
         }
     }
 }
@@ -251,22 +274,24 @@ async function renderTonightWatchlistPicks() {
     const section = document.getElementById('tonightWatchlistSection');
     const container = document.getElementById('tonightWatchlistResults');
     if (!section || !container) return;
-    const unwatched = (Array.isArray(currentWatchlistItems) ? currentWatchlistItems : []).filter(item => item && !item.watched);
+    const region = getActiveRegion();
+    const unwatched = currentWatchlistItems.filter(item => item && !item.watched);
     if (!unwatched.length) {
         section.classList.add('hidden');
         container.replaceChildren();
         return;
     }
-    await Promise.allSettled(unwatched.map(async item => {
-        if ((!Array.isArray(item.platforms) || !Array.isArray(item.freePlatforms)) && (item.tmdbId || item.id)) {
-            const availability = await fetchCandidateIndiaPlatforms(item.type === 'tv' ? 'tv' : 'movie', item.tmdbId || item.id);
-            item.platforms = availability.platforms;
-            item.freePlatforms = availability.freePlatforms;
-            item.platform = availability.platform;
+    const availableItems = await Promise.all(unwatched.map(async item => {
+        const tmdbId = item.tmdbId || item.id;
+        if (tmdbId && (getItemPlatformRegion(item) !== region || !Array.isArray(item.platforms) || !Array.isArray(item.freePlatforms))) {
+            const availability = await fetchCandidatePlatforms(item.type === 'tv' ? 'tv' : 'movie', tmdbId, region);
+            return { ...item, ...availability };
         }
+        return item;
     }));
-    const streamable = unwatched.filter(isCandidateStreamableForUser);
-    const ranked = shuffleTonightItems(streamable.length ? streamable : unwatched);
+    if (getActiveRegion() !== region) return;
+    const streamable = availableItems.filter(item => getItemPlatformRegion(item) === region && isCandidateStreamableForUser(item));
+    const ranked = shuffleTonightItems(streamable.length ? streamable : availableItems);
     section.classList.remove('hidden');
     container.replaceChildren();
     ranked.slice(0, 2).forEach(item => {
@@ -294,7 +319,7 @@ async function renderTonightWatchlistPicks() {
     });
 }
 
-// Keep Pick Tonight recommendations within India and the user's available services.
+// Keep Pick Tonight recommendations within the active region and the user's available services.
 function isCandidateStreamableForUser(candidate) {
     if (!candidate || typeof candidate !== 'object') return false;
     const platforms = (Array.isArray(candidate.platforms) ? candidate.platforms : []).map(normalizePlatformName);
@@ -309,14 +334,12 @@ function setTonightAvailabilityBadge(candidate) {
     const platforms = Array.isArray(candidate.platforms) ? candidate.platforms : [];
     const freePlatforms = Array.isArray(candidate.freePlatforms) ? candidate.freePlatforms : [];
     const subscribedPlatform = platforms.find(platform => subscriptions.includes(normalizePlatformName(platform)));
-    candidate.platform = subscribedPlatform || (freePlatforms.length ? `🆓 Free: ${freePlatforms[0]}` : (platforms[0] || 'Not Streaming in IN'));
+    candidate.platform = subscribedPlatform || (freePlatforms.length ? `🆓 Free: ${freePlatforms[0]}` : (platforms[0] || `Not Streaming in ${candidate.platformRegion || getActiveRegion()}`));
 }
 
-async function fetchTonightIndiaAvailability(candidates) {
+async function fetchTonightAvailability(candidates, region) {
     const settled = await Promise.allSettled(candidates.map(async candidate => {
-        const availability = await fetchCandidateIndiaPlatforms(candidate.mediaType, candidate.id);
-        candidate.platforms = availability.platforms;
-        candidate.freePlatforms = availability.freePlatforms;
+        Object.assign(candidate, await fetchCandidatePlatforms(candidate.mediaType, candidate.id, region));
         setTonightAvailabilityBadge(candidate);
         return candidate;
     }));
@@ -347,8 +370,9 @@ function normalizeTonightCandidate(item, fallbackMediaType = '') {
     };
 }
 
-// Section B: use taste matches first, then broaden to popular India titles.
+// Section B: look for taste matches, then broaden to popular titles in the active region.
 async function generateTonightFreshPicks() {
+    const region = getActiveRegion();
     const profile = currentUser && userProfileUid === currentUser.uid
         ? userProfile
         : normalizeUserProfile(null);
@@ -386,6 +410,8 @@ async function generateTonightFreshPicks() {
 
     const settled = await Promise.allSettled(jobs.map(async ({ mediaType, language, genre }) => {
         const params = new URLSearchParams({
+            watch_region: region,
+            with_watch_monetization_types: 'flatrate|free|ads',
             sort_by: 'popularity.desc',
             'vote_count.gte': '10',
             page: String(1 + Math.floor(Math.random() * 3))
@@ -428,12 +454,12 @@ async function generateTonightFreshPicks() {
     recommendationResults.forEach(result => { if (result.status === 'rejected') { console.error('Pick Tonight recommendations failed.', result.reason); logAppError('pick_tonight', result.reason); } });
     candidates.push(...recommendationResults.filter(result => result.status === 'fulfilled').flatMap(result => result.value));
     candidates = shuffleTonightItems(uniqueRenderable(candidates)).slice(0, 16);
-    candidates = await fetchTonightIndiaAvailability(candidates);
+    candidates = await fetchTonightAvailability(candidates, region);
 
-    // Query India titles only from services the user can access.
+    // Query titles on subscribed or free services in the active region.
     if (candidates.length < 2) {
         const subscriptions = (Array.isArray(profile.subscriptions) ? profile.subscriptions : []).map(normalizePlatformName);
-        const providerMap = subscriptions.length ? await fetchIndiaWatchProviderMap() : new Map();
+        const providerMap = subscriptions.length ? await fetchWatchProviderMap(region) : new Map();
         const subscribedProviderIds = [...new Set(subscriptions.flatMap(name => String(providerMap.get(name) || '').split('|').filter(Boolean)))].join('|');
         const monetizationQueries = subscriptions.length
             ? [
@@ -443,24 +469,24 @@ async function generateTonightFreshPicks() {
             : [{ monetization: 'flatrate|free|ads', providers: '' }];
         const fallbackJobs = ['movie', 'tv'].flatMap(mediaType => monetizationQueries.map(query => ({ mediaType, query })));
         const fallbackSettled = await Promise.allSettled(fallbackJobs.map(async ({ mediaType, query }) => {
-            const params = new URLSearchParams({ watch_region: 'IN', with_watch_monetization_types: query.monetization, sort_by: 'popularity.desc', 'vote_count.gte': '5', page: '1' });
+            const params = new URLSearchParams({ watch_region: region, with_watch_monetization_types: query.monetization, sort_by: 'popularity.desc', 'vote_count.gte': '5', page: '1' });
             if (query.providers) params.set('with_watch_providers', query.providers);
             const response = await fetch(buildTMDBUrl(`/discover/${mediaType}`, params));
-            if (!response.ok) throw new Error(`TMDB India ${mediaType} fallback returned ${response.status}.`);
+            if (!response.ok) throw new Error(`TMDB ${region} ${mediaType} fallback returned ${response.status}.`);
             const data = await response.json();
             return (data.results || []).map(result => normalizeTonightCandidate(result, mediaType));
         }));
         fallbackSettled.forEach((result, index) => {
-            if (result.status === 'rejected') { console.error('Pick Tonight India fallback query failed.', fallbackJobs[index], result.reason); logAppError('pick_tonight', result.reason); }
+            if (result.status === 'rejected') { console.error(`Pick Tonight fallback query failed for ${region}.`, fallbackJobs[index], result.reason); logAppError('pick_tonight', result.reason); }
         });
         const fallback = fallbackSettled
             .filter(result => result.status === 'fulfilled')
             .flatMap(result => result.value)
             .map(candidate => normalizeTonightCandidate(candidate, candidate?.mediaType));
         const fallbackPool = [...uniqueRenderable([...candidates, ...shuffleTonightItems(fallback)])].slice(0, 16);
-        candidates = await fetchTonightIndiaAvailability(fallbackPool);
+        candidates = await fetchTonightAvailability(fallbackPool, region);
         candidates = shuffleTonightItems(candidates).slice(0, 3);
-        if (candidates.length < 2) console.warn('Pick Tonight could not find two eligible cards after the India streaming fallback.', { count: candidates.length });
+        if (candidates.length < 2) console.warn(`Pick Tonight could not find two eligible cards in ${region}.`, { count: candidates.length });
     }
     return shuffleTonightItems(candidates).map(candidate => normalizeTonightCandidate(candidate, candidate?.mediaType))
         .filter(isTonightCandidateRenderable)
@@ -519,7 +545,7 @@ async function renderTonightFreshPicks(candidates) {
         meta.textContent = `${candidate.year || 'N/A'} · ⭐ ${candidate.rating || 'N/A'}`;
         const ott = document.createElement('p');
         ott.className = 'mt-2 truncate text-[11px] font-semibold text-sky-700 dark:text-sky-300';
-        ott.textContent = candidate.platform || 'Finding India OTT…';
+        ott.textContent = candidate.platform || `Finding streaming availability for ${getActiveRegion()}…`;
         details.append(title, meta, ott);
         const actions = document.createElement('div');
         actions.className = 'mt-2 flex gap-2';
@@ -560,20 +586,22 @@ async function renderTonightFreshPicks(candidates) {
 }
 
 async function generateTonightPicks() {
+    const region = getActiveRegion();
+    const requestToken = ++tonightFreshLoadToken;
     await renderTonightWatchlistPicks();
+    if (requestToken !== tonightFreshLoadToken || getActiveRegion() !== region) return;
     const container = document.getElementById('tonightFreshResults');
     if (container) {
         container.textContent = 'Finding fresh picks…';
         container.className = 'grid grid-cols-1 gap-2';
     }
-    const requestToken = ++tonightFreshLoadToken;
     try {
         const candidates = await generateTonightFreshPicks();
-        if (requestToken === tonightFreshLoadToken) await renderTonightFreshPicks(candidates);
+        if (requestToken === tonightFreshLoadToken && getActiveRegion() === region) await renderTonightFreshPicks(candidates);
     } catch (error) {
         console.error('Could not generate Pick Tonight recommendations.', error);
         logAppError('pick_tonight', error);
-        if (requestToken === tonightFreshLoadToken) await renderTonightFreshPicks([]);
+        if (requestToken === tonightFreshLoadToken && getActiveRegion() === region) await renderTonightFreshPicks([]);
     }
 }
 

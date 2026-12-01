@@ -1,5 +1,12 @@
 const GITHUB_PAGES_ORIGIN = 'https://shanalpersonal-afk.github.io';
 
+const AI_STREAMING_COUNTRIES = {
+    IN: 'India',
+    US: 'United States',
+    CA: 'Canada',
+    DE: 'Germany'
+};
+
 function isAllowedOrigin(origin) {
     return origin === GITHUB_PAGES_ORIGIN
         || /^http:\/\/localhost(?::\d+)?$/.test(origin || '')
@@ -108,9 +115,12 @@ async function handleAiRecommendations(request, env, origin) {
         return jsonResponse({ error: 'Request body must be valid JSON.' }, 400, origin);
     }
     const {
-        lovedTitles = [], savedToWatch = [], dismissedTitles = [], languages = [], genres = [], subscriptions = [], excludeTitles = [], moodPrompt = ''
+        lovedTitles = [], savedToWatch = [], dismissedTitles = [], languages = [], genres = [], subscriptions = [], excludeTitles = [], moodPrompt = '', region = 'IN'
     } = body && typeof body === 'object' ? body : {};
-    const prompt = buildAiRecommendationPrompt({ lovedTitles, savedToWatch, dismissedTitles, languages, genres, subscriptions, excludeTitles, moodPrompt });
+    const countryName = Object.prototype.hasOwnProperty.call(AI_STREAMING_COUNTRIES, region)
+        ? AI_STREAMING_COUNTRIES[region]
+        : AI_STREAMING_COUNTRIES.IN;
+    const prompt = buildAiRecommendationPrompt({ lovedTitles, savedToWatch, dismissedTitles, languages, genres, subscriptions, excludeTitles, moodPrompt, countryName });
 
     try {
         const upstreamResponse = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent', {
@@ -150,9 +160,10 @@ async function handleAiRecommendations(request, env, origin) {
 }
 
 // Build the three-bucket Gemini prompt and enforce the requested recommendation mix.
-function buildAiRecommendationPrompt({ lovedTitles, savedToWatch, dismissedTitles, languages, genres, subscriptions, excludeTitles, moodPrompt }) {
+function buildAiRecommendationPrompt({ lovedTitles, savedToWatch, dismissedTitles, languages, genres, subscriptions, excludeTitles, moodPrompt, countryName }) {
     return [
-        'Act as a thoughtful Indian and global streaming curator. Return exactly 12 specific movie or TV recommendations.',
+        `Act as a streaming curator for a viewer in ${countryName}. Return exactly 12 specific movie or TV recommendations.`,
+        `Use the streaming catalog and release context for ${countryName}. Prefer titles available there and avoid claiming a service carries a title when availability is uncertain.`,
         'Split the 12 into 4 direct vibe matches, 4 recent OTT releases from 2022–2026, and 4 hidden gems or cross-language picks.',
         'Balance the recommendations evenly across every chosen language. Prefer the listed subscriptions when possible.',
         'Treat lovedTitles as the strongest positive signals. Each direct vibe match reason must reference one loved title by name.',
