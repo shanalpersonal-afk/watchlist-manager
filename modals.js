@@ -1,6 +1,7 @@
 // Modal controls, toasts, title previews, and Pick Tonight.
 
 let activePreviewSaved = false;
+let activeWatchVerdict = null;
 let modalLockObserver = null;
 let tonightFreshPicks = [];
 let tonightFreshLoadToken = 0;
@@ -141,7 +142,9 @@ async function openDetailPreview(item, isSaved = Boolean(item?.docId)) {
         trailerButton.href = `https://www.youtube.com/results?search_query=${encodeURIComponent(`${item.title || ''} trailer`)}`;
         loadPreviewTrailer(item);
     }
-    document.getElementById('detailPreviewCandidateActions')?.classList.toggle('hidden', isSaved || !(item.id || item.tmdbId));
+    const showHideSuggestion = !isSaved && Boolean(tmdbId);
+    document.getElementById('hideSuggestionBtn').classList.toggle('hidden', !showHideSuggestion);
+    action.classList.toggle('col-span-2', !showHideSuggestion);
     const imageUrl = item.poster || null;
     poster.classList.toggle('hidden', !imageUrl);
     fallback.classList.toggle('hidden', Boolean(imageUrl));
@@ -155,6 +158,7 @@ async function openDetailPreview(item, isSaved = Boolean(item?.docId)) {
     overview.textContent = item.overview || 'No synopsis is available for this title.';
     aiReason?.classList.toggle('hidden', !item.aiReason);
     if (aiReason) aiReason.textContent = item.aiReason ? `🤖 AI Pick: ${item.aiReason}` : '';
+    renderDetailFriendReviews(item);
     const region = getActiveRegion();
     const renderProviders = (availability, providerRegion) => {
         const paid = availability.platforms || (availability.platform && !availability.platform.startsWith('Not Streaming') && !availability.platform.startsWith('Free: ') ? [availability.platform] : []);
@@ -169,7 +173,7 @@ async function openDetailPreview(item, isSaved = Boolean(item?.docId)) {
     };
     const savedRegion = isSaved ? getItemPlatformRegion(item) : item.platformRegion;
     renderProviders(item, savedRegion || region);
-    action.textContent = isSaved ? (item.watched ? '↩️ Mark To Watch' : '✓ Mark Watched') : '+ Add to Watchlist';
+    action.textContent = isSaved ? (isItemWatchedForCurrentUser(item) ? '↩️ Mark To Watch' : '✓ Mark Watched') : '+ Add to Watchlist';
     manageActions?.classList.toggle('hidden', !isSaved);
     if (tmdbId && (savedRegion !== region || !Array.isArray(item.platforms) || !Array.isArray(item.freePlatforms))) {
         platforms.textContent = `Loading streaming availability for ${getRegionConfig(region).countryName}…`;
@@ -179,6 +183,17 @@ async function openDetailPreview(item, isSaved = Boolean(item?.docId)) {
             else platforms.textContent = `Could not load streaming availability for ${getRegionConfig(region).countryName}.`;
         }
     }
+}
+
+function renderDetailFriendReviews(item) {
+    const section = document.getElementById('detailPreviewFriendsTakes');
+    const reviews = getFriendReviews(item).sort((left, right) => right.watchedAt - left.watchedAt);
+    section.classList.toggle('hidden', reviews.length === 0);
+    document.getElementById('detailPreviewFriendReviews').innerHTML = reviews.map(review => {
+        const label = [review.name || 'Friend', formatReviewStars(review.stars)].filter(Boolean).map(escapeHtml).join(' • ');
+        const note = review.note ? `<p class="mt-0.5 break-words text-slate-500 dark:text-slate-400">${escapeHtml(review.note)}</p>` : '';
+        return `<li><p class="break-words font-semibold">${label}</p>${note}</li>`;
+    }).join('');
 }
 
 // Load a trailer only when its title preview is opened.
@@ -243,23 +258,117 @@ function closeDetailPreview() {
 
 // Add the previewed title or toggle its watched state.
 async function handleDetailPreviewAction() {
-    if (!activePreviewItem) return;
+    const preview = activePreviewItem;
+    if (!preview) return;
+    const savedItem = activePreviewSaved ? currentWatchlistItems.find(item => item.docId === preview.docId) : null;
+    if (activePreviewSaved && !savedItem) return closeDetailPreview();
+    const isWatched = savedItem && isItemWatchedForCurrentUser(savedItem);
+    if (savedItem && activeListId !== 'personal' && !isWatched) {
+        openWatchVerdictModal(savedItem);
+        closeDetailPreview();
+        return;
+    }
     const action = document.getElementById('detailPreviewActionBtn');
     if (action?.disabled) return;
     if (action) action.disabled = true;
     try {
-        if (activePreviewSaved && activePreviewItem.docId) {
-            await toggleWatched(activePreviewItem.docId);
-            showToast(activePreviewItem.watched ? 'Moved back to To Watch.' : 'Marked as watched.');
+        if (savedItem) {
+            await toggleWatched(savedItem.docId);
+            showToast(isWatched ? 'Moved back to To Watch.' : 'Marked as watched.');
         } else {
-            const saved = await saveCandidateToWatchlist(activePreviewItem);
+            const saved = await saveCandidateToWatchlist(preview);
             showToast(saved ? 'Added to your watchlist.' : 'This title is already saved.', saved ? 'success' : 'info');
         }
-        closeDetailPreview();
+        if (activePreviewItem === preview) closeDetailPreview();
     } catch (error) {
         showToast(`Could not update title: ${error.message}`, 'error');
     } finally {
         if (action) action.disabled = false;
+    }
+}
+
+// Open the mobile verdict sheet with the signed-in member selected.
+function openWatchVerdictModal(item) {
+    const list = getActiveSharedList();
+    const user = currentUser;
+    if (!user || !list || item.listId !== list.id) return;
+    const review = item.reviews?.[user.uid];
+    const verdict = { docId: item.docId, memberIds: new Set([user.uid]), stars: review?.stars ?? null };
+    activeWatchVerdict = verdict;
+    document.getElementById('watchVerdictItemTitle').textContent = item.title || 'Untitled';
+    document.getElementById('verdictNoteInput').value = review?.note || '';
+    document.getElementById('watchVerdictStatus').classList.add('hidden');
+    document.getElementById('saveWatchVerdictBtn').disabled = false;
+
+    const members = document.getElementById('watchVerdictMembers');
+    members.replaceChildren();
+    const profiles = { [user.uid]: getSharedListMemberProfile(user), ...list.memberProfiles };
+    for (const [uid, profile] of Object.entries(profiles)) {
+        if (!list.members.includes(uid)) continue;
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'min-h-10 max-w-full break-words rounded-full border border-slate-300 px-3 py-1 text-xs font-semibold aria-pressed:border-sky-500 aria-pressed:bg-sky-100 aria-pressed:text-sky-800 dark:border-slate-700 dark:aria-pressed:bg-sky-950 dark:aria-pressed:text-sky-200';
+        chip.textContent = uid === user.uid ? `You · ${profile.name || 'Member'}` : profile.name || 'Member';
+        chip.setAttribute('aria-pressed', String(verdict.memberIds.has(uid)));
+        chip.addEventListener('click', () => {
+            if (verdict.memberIds.has(uid)) verdict.memberIds.delete(uid);
+            else verdict.memberIds.add(uid);
+            chip.setAttribute('aria-pressed', String(verdict.memberIds.has(uid)));
+        });
+        members.appendChild(chip);
+    }
+
+    const stars = document.getElementById('watchVerdictStars');
+    stars.replaceChildren();
+    const updateStars = () => {
+        [...stars.children].forEach((button, index) => {
+            const rating = index + 1;
+            button.textContent = rating <= verdict.stars ? '★' : '☆';
+            button.setAttribute('aria-pressed', String(rating === verdict.stars));
+        });
+    };
+    for (let rating = 1; rating <= 5; rating += 1) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'h-10 w-10 rounded-lg text-2xl text-amber-600 hover:bg-amber-100 dark:text-amber-300 dark:hover:bg-amber-950';
+        button.setAttribute('aria-label', `${rating} ${rating === 1 ? 'star' : 'stars'}`);
+        button.addEventListener('click', () => {
+            verdict.stars = verdict.stars === rating ? null : rating;
+            updateStars();
+        });
+        stars.appendChild(button);
+    }
+    updateStars();
+    showModal('watchVerdictModal');
+    document.getElementById('closeWatchVerdictBtn').focus();
+}
+
+function closeWatchVerdictModal() {
+    activeWatchVerdict = null;
+    hideModal('watchVerdictModal');
+}
+
+async function submitWatchVerdict(event) {
+    event.preventDefault();
+    const verdict = activeWatchVerdict;
+    const saveButton = document.getElementById('saveWatchVerdictBtn');
+    if (!verdict || saveButton.disabled) return;
+    const status = document.getElementById('watchVerdictStatus');
+    status.classList.add('hidden');
+    saveButton.disabled = true;
+    try {
+        const note = document.getElementById('verdictNoteInput').value;
+        await saveSharedWatchVerdict(verdict.docId, [...verdict.memberIds], verdict.stars, note);
+        if (activeWatchVerdict === verdict) {
+            closeWatchVerdictModal();
+            showToast('Watch saved.');
+        }
+    } catch (error) {
+        if (activeWatchVerdict === verdict) {
+            status.textContent = `Could not save: ${error.message}`;
+            status.classList.remove('hidden');
+            saveButton.disabled = false;
+        }
     }
 }
 
@@ -279,7 +388,7 @@ async function renderTonightWatchlistPicks() {
     const container = document.getElementById('tonightWatchlistResults');
     if (!section || !container) return;
     const region = getActiveRegion();
-    const unwatched = currentWatchlistItems.filter(item => item && !item.watched);
+    const unwatched = currentWatchlistItems.filter(item => item && !isItemWatchedForCurrentUser(item));
     if (!unwatched.length) {
         section.classList.add('hidden');
         container.replaceChildren();
@@ -445,7 +554,7 @@ async function generateTonightFreshPicks() {
         candidates.push(...[...aiPicksCache.values()].flat());
     }
     const seeds = [
-        ...watchlistItems.filter(item => item.watched && item.tmdbId).map(item => ({ id: item.tmdbId, mediaType: item.type === 'tv' ? 'tv' : 'movie' })),
+        ...watchlistItems.filter(item => isItemWatchedForCurrentUser(item) && item.tmdbId).map(item => ({ id: item.tmdbId, mediaType: item.type === 'tv' ? 'tv' : 'movie' })),
         ...(Array.isArray(profile.tasteSeedMovies) ? profile.tasteSeedMovies : [])
     ];
     const uniqueSeeds = [...new Map(seeds.filter(seed => seed?.id && ['movie', 'tv'].includes(seed.mediaType)).map(seed => [`${seed.mediaType}:${seed.id}`, seed])).values()].slice(0, 3);

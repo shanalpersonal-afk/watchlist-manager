@@ -33,7 +33,7 @@ function openWhatsNewModal() {
         });
     }
     const latest = APP_UPDATES[0];
-    try { localStorage.setItem('watchlist_last_seen_update', latest.date); } catch (error) { /* The modal can still be read this session. */ }
+    try { localStorage.setItem('watchlist_last_seen_update', latest.version); } catch (error) { /* The modal can still be read this session. */ }
     updateWhatsNewDot();
     showModal('whatsNewModal');
 }
@@ -43,7 +43,7 @@ function updateWhatsNewDot() {
     if (!dot || !APP_UPDATES.length) return;
     let seen = '';
     try { seen = localStorage.getItem('watchlist_last_seen_update') || ''; } catch (error) { /* Treat unavailable storage as unread. */ }
-    dot.classList.toggle('hidden', seen >= APP_UPDATES[0].date);
+    dot.classList.toggle('hidden', seen === APP_UPDATES[0].version);
 }
 
 function startWatchlistTour() {
@@ -161,6 +161,7 @@ async function endWatchlistTour(markCompleted = true, wasSkipped = false) {
 }
 
 const APP_UPDATES = [
+    { version: 'v2.23.0', date: '2026-12-02', title: '4-Friend Watch Circle', items: ['Mark who watched a shared title and leave an optional star rating and one-line verdict.', 'See recent friend activity and read Friends’ Takes in title previews.', 'The Library uses an offline cache, streaming lookups are cached, and posters load as you scroll.'] },
     { version: 'v2.22.1', date: '2026-12-02', title: 'Mobile navigation and layouts', items: ['Mobile inputs stay at 16px to prevent Safari zoom.', 'The sticky header, bottom navigation, and modal actions respect screen safe areas.', 'Profile preferences use wrapping chips, and Discover has a scrollable mode row and cleaner posters.'] },
     { version: 'v2.22.0', date: '2026-12-02', title: 'Streaming in four countries', items: ['Choose India, the United States, Canada, or Germany in Profile & Preferences.', 'Subscription options, Discover, Pick Tonight, and AI Picks use your selected country.', 'Use Refresh Metadata on a saved title to update its streaming badges for your country.'] },
     { version: 'v2.21.5', date: '2026-11-27', title: 'Pick Tonight India streaming filters', items: ['Fresh picks now require India streaming availability.', 'When subscriptions are set, picks are limited to those OTTs or free and ad-supported sources.', 'Watchlist picks prioritize titles available on your OTTs or free sources.'] },

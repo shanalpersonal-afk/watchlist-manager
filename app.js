@@ -225,6 +225,11 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('mobileNavSharedBtn')?.addEventListener('click', () => showModal('sharedListModal'));
     ['closeDetailPreviewBtn', 'closeDetailPreviewBackdrop'].forEach(id => document.getElementById(id)?.addEventListener('click', closeDetailPreview));
     document.getElementById('detailPreviewActionBtn')?.addEventListener('click', handleDetailPreviewAction);
+    ['closeWatchVerdictBtn', 'closeWatchVerdictBackdrop'].forEach(id => document.getElementById(id)?.addEventListener('click', closeWatchVerdictModal));
+    document.getElementById('watchVerdictForm')?.addEventListener('submit', submitWatchVerdict);
+    document.getElementById('watchVerdictModal')?.addEventListener('keydown', event => {
+        if (event.key === 'Escape') closeWatchVerdictModal();
+    });
     document.getElementById('detailPreviewRefreshBtn')?.addEventListener('click', async () => {
         if (!activePreviewItem?.docId) return;
         await refreshMetadata(activePreviewItem.docId);

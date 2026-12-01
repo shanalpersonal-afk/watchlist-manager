@@ -7,7 +7,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Watchlist">
-    <title>Watchlist Studio v2.22.1</title>
+    <title>Watchlist Studio v2.23.0</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
@@ -127,6 +127,10 @@
                     <button id="copySharedListCodeBtn" type="button" class="shrink-0 text-[10px] font-bold text-sky-700 dark:text-sky-300">Copy</button>
                     <button id="copySharedListLinkBtn" type="button" class="shrink-0 text-[10px] font-bold text-sky-700 dark:text-sky-300">Link</button>
                 </div>
+                <details id="friendsActivityFeed" class="hidden mt-2 rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+                    <summary id="friendsActivitySummary" class="cursor-pointer px-3 py-2 text-xs font-bold"></summary>
+                    <ul id="friendsActivityRows" class="max-h-48 divide-y divide-slate-200 overflow-y-auto border-t border-slate-200 dark:divide-slate-800 dark:border-slate-800"></ul>
+                </details>
 
                 <div id="searchBarPanel" class="hidden mt-3 flex max-w-lg items-center gap-2">
                     <input type="text" id="searchQuery" placeholder="Search your library..." oninput="renderWatchlist()" class="min-w-0 flex-1 bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-lg px-3 py-2 text-base md:text-sm">
@@ -295,7 +299,7 @@
 
         <footer class="mt-8 border-t border-slate-200 dark:border-slate-800 pt-3 text-center text-[10px] text-slate-400 dark:text-slate-500">
             <p>Streaming availability powered by TMDB &amp; JustWatch.</p>
-            <p class="mt-1">v2.22.1</p>
+            <p class="mt-1">v2.23.0</p>
             <details class="mx-auto mt-2 max-w-md text-left text-xs text-slate-500 dark:text-slate-400">
                 <summary class="cursor-pointer text-center">📱 How to Install as App</summary>
                 <ul class="mt-2 space-y-1">
@@ -352,6 +356,10 @@
             </div>
             <p id="detailPreviewOverview" class="mt-4 whitespace-pre-line text-sm leading-relaxed text-slate-600 dark:text-slate-300"></p>
             <p id="detailPreviewAIReason" class="hidden mt-3 rounded-lg bg-sky-50 p-3 text-xs font-semibold leading-relaxed text-sky-800 dark:bg-sky-950/50 dark:text-sky-200"></p>
+            <section id="detailPreviewFriendsTakes" class="hidden mt-4 rounded-xl bg-slate-50 p-3 dark:bg-slate-950">
+                <h4 class="text-sm font-bold">Friends' Takes</h4>
+                <ul id="detailPreviewFriendReviews" class="mt-2 space-y-2 text-xs"></ul>
+            </section>
             </div>
             <div class="shrink-0 border-t border-slate-200 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-800">
             <div id="detailPreviewCandidateActions" class="grid grid-cols-2 gap-2">
@@ -368,6 +376,37 @@
             </div>
             </div>
         </div>
+    </div>
+    <div id="watchVerdictModal" data-modal-lock class="hidden fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/60 md:items-center md:p-4" role="dialog" aria-modal="true" aria-labelledby="watchVerdictTitle">
+        <button id="closeWatchVerdictBackdrop" type="button" class="absolute inset-0 h-full w-full cursor-default" aria-label="Close verdict sheet" tabindex="-1"></button>
+        <form id="watchVerdictForm" class="relative z-10 flex max-h-[75vh] w-full min-h-0 flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 md:max-w-lg md:rounded-2xl">
+            <div class="shrink-0 px-4 pt-2 md:pt-4">
+                <div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div>
+                <div class="flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                        <h2 id="watchVerdictTitle" class="text-base font-bold">Mark Watched</h2>
+                        <p id="watchVerdictItemTitle" class="truncate text-xs text-slate-500 dark:text-slate-400"></p>
+                    </div>
+                    <button id="closeWatchVerdictBtn" type="button" aria-label="Close verdict sheet" class="w-9 h-9 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+                </div>
+            </div>
+            <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+                <fieldset>
+                    <legend class="mb-2 text-sm font-bold">Who watched?</legend>
+                    <div id="watchVerdictMembers" class="flex flex-wrap gap-2"></div>
+                </fieldset>
+                <fieldset>
+                    <legend class="text-sm font-bold">How was it? <span class="font-normal text-slate-500 dark:text-slate-400">(Optional)</span></legend>
+                    <div id="watchVerdictStars" class="my-2 flex flex-wrap gap-1"></div>
+                    <label for="verdictNoteInput" class="sr-only">One-line verdict</label>
+                    <input id="verdictNoteInput" type="text" maxlength="120" placeholder="One-line verdict" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-base dark:border-slate-700 dark:bg-slate-950 md:text-sm">
+                </fieldset>
+                <p id="watchVerdictStatus" class="hidden text-xs font-semibold text-rose-600 dark:text-rose-400" role="status"></p>
+            </div>
+            <div class="shrink-0 border-t border-slate-200 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-800">
+                <button id="saveWatchVerdictBtn" type="submit" class="w-full rounded-xl bg-sky-500 py-3 text-sm font-bold text-white disabled:opacity-60">Save</button>
+            </div>
+        </form>
     </div>
     <div id="toastContainer" class="fixed bottom-[calc(4rem+max(0.75rem,env(safe-area-inset-bottom)))] md:bottom-6 right-4 z-50 flex max-w-[calc(100vw-2rem)] flex-col gap-2" aria-live="polite" aria-atomic="false"></div>
 

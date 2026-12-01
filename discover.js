@@ -86,8 +86,8 @@ async function loadAIPicksRecommendations(forceRefresh = false) {
         const title = String(item.title || '').trim();
         return [title.toLocaleLowerCase(), title];
     }).filter(([key, title]) => key && title)).values()];
-    const lovedTitles = cleanBucket([...(userProfile.tasteSeedMovies || []), ...currentWatchlistItems.filter(item => item.watched)]);
-    const savedToWatch = cleanBucket(currentWatchlistItems.filter(item => !item.watched));
+    const lovedTitles = cleanBucket([...(userProfile.tasteSeedMovies || []), ...currentWatchlistItems.filter(item => isItemWatchedForCurrentUser(item))]);
+    const savedToWatch = cleanBucket(currentWatchlistItems.filter(item => !isItemWatchedForCurrentUser(item)));
     const dismissedTitles = cleanBucket((userProfile.dismissedTitles || []).map(title => ({ title })));
     const excludeTitles = cleanBucket([...currentWatchlistItems.map(item => ({ title: item.title })), ...dismissedTitles].map(item => ({ title: item.title })));
     const moodPrompt = document.getElementById('aiMoodInput')?.value.trim() || '';
@@ -286,9 +286,10 @@ function renderTasteTitleGrid(items) {
         button.className = `relative overflow-hidden rounded-lg border-2 text-left ${selected ? 'border-sky-400 ring-2 ring-sky-400 shadow-[0_0_16px_rgba(56,189,248,0.6)]' : 'border-transparent'}`;
         if (item.poster) {
             const poster = document.createElement('img');
+            poster.loading = 'lazy';
+            poster.decoding = 'async';
             poster.src = item.poster.replace('/w200/', '/w500/');
             poster.alt = `Poster for ${item.title}`;
-            poster.loading = 'lazy';
             poster.className = 'aspect-[2/3] w-full object-cover';
             button.appendChild(poster);
         } else {
@@ -388,8 +389,8 @@ async function loadPersonalizedRecommendations() {
     discoverMode = 'profile';
     updateDiscoverFilterUI();
     const savedItems = [
-        ...currentWatchlistItems.filter(item => item.watched && item.tmdbId),
-        ...currentWatchlistItems.filter(item => !item.watched && item.tmdbId)
+        ...currentWatchlistItems.filter(item => isItemWatchedForCurrentUser(item) && item.tmdbId),
+        ...currentWatchlistItems.filter(item => !isItemWatchedForCurrentUser(item) && item.tmdbId)
     ].map(item => ({ id: item.tmdbId, mediaType: item.type === 'tv' ? 'tv' : 'movie', title: item.title, poster: item.poster }));
     const seeds = [];
     const seenSeeds = new Set();
@@ -666,9 +667,10 @@ function renderTrendingShelf(candidates, append = false) {
         posterFrame.addEventListener('click', () => openDetailPreview(candidate));
         if (candidate.poster) {
             const poster = document.createElement('img');
+            poster.loading = 'lazy';
+            poster.decoding = 'async';
             poster.src = candidate.poster;
             poster.alt = `Poster for ${candidate.title}`;
-            poster.loading = 'lazy';
             poster.className = 'h-full w-full object-cover';
             posterFrame.appendChild(poster);
         } else {

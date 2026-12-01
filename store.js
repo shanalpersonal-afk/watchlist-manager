@@ -5,6 +5,7 @@ const firebaseConfig = window.APP_CONFIG?.firebaseConfig;
 if (typeof firebase !== 'undefined' && firebaseConfig && firebase.apps.length === 0) firebase.initializeApp(firebaseConfig);
 const firebaseReady = typeof firebase !== 'undefined' && firebase.apps.length > 0;
 const db = firebaseReady ? firebase.firestore() : null;
+if (db) db.enablePersistence({ synchronizeTabs: true }).catch(() => {});
 const auth = firebaseReady ? firebase.auth() : null;
 const GOOGLE_SIGN_IN_BROWSER_TIP = 'If you opened this inside WhatsApp or Instagram, tap ⋯ → Open in Safari / Chrome to sign in.';
 let analytics = null;
@@ -32,7 +33,7 @@ function logAppError(source, error) {
         db.collection('errorLogs').add({
             message,
             source: String(source || 'unknown'),
-            version: 'v2.22.0',
+            version: 'v2.23.0',
             userAgent: navigator.userAgent,
             uid: currentUser.uid,
             timestamp: firebase.firestore.FieldValue.serverTimestamp()
@@ -83,11 +84,14 @@ function initializeAuthStateListener() {
             if (unsubscribeSharedLists) { unsubscribeSharedLists(); unsubscribeSharedLists = null; }
             userSharedLists = [];
             activeListId = 'personal';
+            closeWatchVerdictModal();
+            closeDetailPreview();
             renderSharedLists();
             updateActiveListControls();
             currentWatchlistItems = [];
             selectedDocIds.clear();
             renderWatchlist();
+            renderFriendsActivityFeed();
             if (splash) splash.classList.remove('hidden');
             if (dashboard) dashboard.classList.add('hidden');
         }
@@ -321,28 +325,45 @@ function logoutUser() {
     if (auth) auth.signOut();
 }
 
+// Keep a display profile on the list so members can identify each other.
+function getSharedListMemberProfile(user) {
+    return { name: user.displayName || user.email, photoURL: user.photoURL || '' };
+}
+
+function getActiveSharedList() {
+    return userSharedLists.find(list => list.id === activeListId);
+}
+
 function loadSharedLists() {
     if (unsubscribeSharedLists) {
         unsubscribeSharedLists();
         unsubscribeSharedLists = null;
     }
     if (!db || !currentUser) return;
+    const user = currentUser;
+    const pendingProfileBackfills = new Set();
     unsubscribeSharedLists = db.collection('lists')
-        .where('members', 'array-contains', currentUser.uid)
+        .where('members', 'array-contains', user.uid)
         .onSnapshot(snapshot => {
+            if (currentUser?.uid !== user.uid) return;
             userSharedLists = [];
             const seenListIds = new Set();
             snapshot.docs.forEach(doc => {
                 if (seenListIds.has(doc.id)) return;
                 seenListIds.add(doc.id);
-                userSharedLists.push({ id: doc.id, ...doc.data() });
+                const list = { id: doc.id, ...doc.data() };
+                if (!list.memberProfiles?.[user.uid] && !pendingProfileBackfills.has(doc.id)) {
+                    pendingProfileBackfills.add(doc.id);
+                    doc.ref.update({ [`memberProfiles.${user.uid}`]: getSharedListMemberProfile(user) })
+                        .catch(error => logAppError('shared_list_member_profile', error))
+                        .finally(() => pendingProfileBackfills.delete(doc.id));
+                }
+                userSharedLists.push(list);
             });
-            if (activeListId !== 'personal' && !userSharedLists.some(list => list.id === activeListId)) {
-                activeListId = 'personal';
-                setupFirebaseListener();
-            }
+            if (activeListId !== 'personal' && !getActiveSharedList()) switchActiveList('personal');
             updateActiveListControls();
             renderSharedLists();
+            renderFriendsActivityFeed();
         }, error => {
             console.error('Could not load shared lists.', error);
             const status = document.getElementById('sharedListsStatus');
@@ -372,14 +393,18 @@ async function createSharedList() {
     isCreatingList = true;
     if (createButton) createButton.disabled = true;
     try {
-        const listRef = await db.collection('lists').add({
+        const user = currentUser;
+        const list = {
             name,
-            ownerId: currentUser.uid,
+            ownerId: user.uid,
             inviteCode,
-            members: [currentUser.uid]
-        });
+            members: [user.uid],
+            memberProfiles: { [user.uid]: getSharedListMemberProfile(user) }
+        };
+        const listRef = await db.collection('lists').add(list);
+        if (currentUser?.uid !== user.uid) return;
         if (!userSharedLists.some(list => list.id === listRef.id)) {
-            userSharedLists.push({ id: listRef.id, name, ownerId: currentUser.uid, inviteCode, members: [currentUser.uid] });
+            userSharedLists.push({ id: listRef.id, ...list });
         }
         updateActiveListControls();
         renderSharedLists();
@@ -399,19 +424,32 @@ async function joinSharedList(code) {
     const cleanCode = String(code || '').trim().toUpperCase();
     const status = document.getElementById('sharedListsStatus');
     if (!currentUser || !db) return;
+    const user = currentUser;
     if (!/^[A-Z0-9]{6}$/.test(cleanCode)) {
         if (status) status.textContent = 'Enter a valid six-character invite code.';
         return;
     }
     try {
         const snapshot = await db.collection('lists').where('inviteCode', '==', cleanCode).limit(1).get();
+        if (currentUser?.uid !== user.uid) return;
         if (snapshot.empty) {
             if (status) status.textContent = 'No shared list was found for that code.';
             return;
         }
         const listDoc = snapshot.docs[0];
-        await listDoc.ref.update({ members: firebase.firestore.FieldValue.arrayUnion(currentUser.uid) });
-        const joinedList = { id: listDoc.id, ...listDoc.data(), members: [...new Set([...(listDoc.data().members || []), currentUser.uid])] };
+        const profile = getSharedListMemberProfile(user);
+        await listDoc.ref.update({
+            members: firebase.firestore.FieldValue.arrayUnion(user.uid),
+            [`memberProfiles.${user.uid}`]: profile
+        });
+        if (currentUser?.uid !== user.uid) return;
+        const list = userSharedLists.find(entry => entry.id === listDoc.id) || listDoc.data();
+        const joinedList = {
+            ...list,
+            id: listDoc.id,
+            members: [...new Set([...(list.members || []), user.uid])],
+            memberProfiles: { ...list.memberProfiles, [user.uid]: profile }
+        };
         userSharedLists = [...userSharedLists.filter(list => list.id !== listDoc.id), joinedList];
         updateActiveListControls();
         renderSharedLists();
@@ -455,7 +493,8 @@ async function confirmLeaveOrDeleteSharedList() {
             await db.collection('lists').doc(listId).delete();
         } else {
             await db.collection('lists').doc(listId).update({
-                members: firebase.firestore.FieldValue.arrayRemove(currentUser.uid)
+                members: firebase.firestore.FieldValue.arrayRemove(currentUser.uid),
+                [`memberProfiles.${currentUser.uid}`]: firebase.firestore.FieldValue.delete()
             });
         }
         if (activeListId === listId) switchActiveList('personal');
@@ -477,9 +516,16 @@ function closeSharedListsModal() {
 
 function switchActiveList(listId) {
     const isAvailable = listId === 'personal' || userSharedLists.some(list => list.id === listId);
+    if (activeListId !== (isAvailable ? listId : 'personal')) {
+        currentWatchlistItems = [];
+        closeWatchVerdictModal();
+        closeDetailPreview();
+    }
     activeListId = isAvailable ? listId : 'personal';
     updateActiveListControls();
     selectedDocIds.clear();
+    renderWatchlist();
+    renderFriendsActivityFeed();
     setupFirebaseListener();
 }
 
@@ -499,7 +545,7 @@ function updateActiveListControls() {
         });
         picker.value = activeListId;
     }
-    const activeList = userSharedLists.find(list => list.id === activeListId);
+    const activeList = getActiveSharedList();
     const badge = document.getElementById('addingTargetBadge');
     if (badge) badge.textContent = activeList ? `Adding to: 👨‍👩‍👧‍👦 ${activeList.name || 'Shared List'}` : 'Adding to: 👤 My Private List';
     const banner = document.getElementById('sharedListBanner');
@@ -599,12 +645,14 @@ function setupFirebaseListener() {
                 });
                 populateFilterDropdowns();
                 renderWatchlist();
+                renderFriendsActivityFeed();
             });
     }
 }
 
 async function saveCandidateToWatchlist(candidate, button = null) {
     const user = currentUser;
+    const listId = activeListId;
     if (!user || !db) {
         throw new Error('Please sign in before adding titles.');
     }
@@ -632,7 +680,7 @@ async function saveCandidateToWatchlist(candidate, button = null) {
             watched: false,
             addedBy: user.displayName || user.email,
             userId: user.uid,
-            ...(activeListId !== 'personal' ? { listId: activeListId } : {})
+            ...(listId !== 'personal' ? { listId, watchedBy: [] } : {})
         });
         trackEvent('title_added', { media_type: candidate.mediaType });
         if (button) button.textContent = '✓ Added';
@@ -697,15 +745,52 @@ async function deleteAll() {
     updateBatchActionUI();
 }
 
-async function toggleWatched(docId) {
-    if (db && docId) {
-        const item = currentWatchlistItems.find(i => i.docId === docId);
-        if (item) {
-            await db.collection('watchlist').doc(docId).update({
-                watched: !item.watched
-            });
+function isItemWatchedForCurrentUser(item) {
+    if (activeListId === 'personal' || !Array.isArray(item.watchedBy)) return Boolean(item.watched);
+    return item.watchedBy.includes(currentUser?.uid);
+}
+
+// Add the selected watchers and save only the signed-in member's review.
+async function saveSharedWatchVerdict(docId, memberIds, stars, note) {
+    const list = getActiveSharedList();
+    const user = currentUser;
+    const item = currentWatchlistItems.find(entry => entry.docId === docId);
+    if (!db || !user || !list || item?.listId !== list.id) throw new Error('This title is no longer in the active list.');
+    const watchers = memberIds.filter(uid => list.members.includes(uid));
+    if (!watchers.length) throw new Error('Select at least one watcher.');
+    await db.collection('watchlist').doc(docId).update({
+        watchedBy: firebase.firestore.FieldValue.arrayUnion(...watchers),
+        [`reviews.${user.uid}`]: {
+            name: getSharedListMemberProfile(user).name,
+            stars,
+            note: note.trim().slice(0, 120),
+            watchedAt: Date.now()
         }
+    });
+}
+
+async function toggleWatched(docId) {
+    const item = currentWatchlistItems.find(entry => entry.docId === docId);
+    if (!db || !item || !currentUser) return;
+    const ref = db.collection('watchlist').doc(docId);
+    if (activeListId === 'personal') {
+        return ref.update({ watched: !item.watched });
     }
+    const list = getActiveSharedList();
+    const uid = currentUser.uid;
+    if (!list || item.listId !== list.id || !isItemWatchedForCurrentUser(item)) return;
+    const removeWatcher = firebase.firestore.FieldValue.arrayRemove(uid);
+    if (Array.isArray(item.watchedBy)) return ref.update({ watchedBy: removeWatcher });
+
+    // Preserve the other members' legacy watched state when first unwatching.
+    return db.runTransaction(async transaction => {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists) return;
+        const latest = snapshot.data();
+        const watchedBy = Array.isArray(latest.watchedBy) ? removeWatcher
+            : latest.watched ? list.members.filter(memberId => memberId !== uid) : [];
+        transaction.update(ref, { watchedBy });
+    });
 }
 
 async function deleteItem(docId) {

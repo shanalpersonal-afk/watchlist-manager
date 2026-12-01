@@ -1,6 +1,17 @@
 # Project Context: Watchlist Studio
 
-**Current version: v2.22.1**
+**Current version and status.** v2.23.0 is implemented in the browser source. Live GitHub Pages and Firestore verification is pending.
+
+### v2.23.0 4-Friend Watch Circle
+
+- Shared Lists store member names and photo URLs in `memberProfiles`. Each shared title tracks individual watchers in `watchedBy` and the latest verdict from each reviewer in `reviews`. Personal titles keep the one-tap watched toggle.
+- `#watchVerdictModal` lets members select who watched and optionally leave a 1–5 star rating and a 120-character verdict. `#friendsActivityFeed` starts collapsed, sorts current friends’ reviews by time, and opens title previews with a Friends’ Takes section. Unwatching removes the member’s watched state and retains their review.
+- Firestore uses synchronized-tab offline persistence when supported. Candidate platform lookups are cached in memory by region, media type, and title ID. Regional provider maps are cached in local storage for seven days. Library and Discover posters load lazily and decode asynchronously. Review markup escapes names, notes, and titles with `escapeHtml()`. List names and added-by labels use `textContent`.
+- `api.js` adds `escapeHtml()` and `requestCandidatePlatforms()`, and updates `fetchWatchProviderMap()`, `fetchCandidatePlatforms()`, and `fetchTMDBDetails()`. Refresh Metadata requests fresh availability.
+- `store.js` adds `getSharedListMemberProfile()`, `getActiveSharedList()`, `isItemWatchedForCurrentUser()`, and `saveSharedWatchVerdict()`. It updates `initializeAuthStateListener()`, `loadSharedLists()`, `createSharedList()`, `joinSharedList()`, `confirmLeaveOrDeleteSharedList()`, `switchActiveList()`, `updateActiveListControls()`, `setupFirebaseListener()`, `saveCandidateToWatchlist()`, `toggleWatched()`, and the release tag in `logAppError()`.
+- `library.js` adds `getFriendReviews()`, `formatReviewStars()`, `formatFriendReviewTime()`, and `renderFriendsActivityFeed()`. It updates `getGroupKey()`, `surpriseMe()`, `renderWatchlist()`, `renderGroupCards()`, and `renderCandidateResults()`. `discover.js` updates `loadAIPicksRecommendations()`, `loadPersonalizedRecommendations()`, `renderTasteTitleGrid()`, and `renderTrendingShelf()`.
+- `modals.js` adds `openWatchVerdictModal()`, `closeWatchVerdictModal()`, `submitWatchVerdict()`, and `renderDetailFriendReviews()`. It updates `openDetailPreview()`, `handleDetailPreviewAction()`, `renderTonightWatchlistPicks()`, and `generateTonightFreshPicks()`. `app.js` wires the verdict sheet and `index.html` contains the new UI. `tour.js` adds the release to `APP_UPDATES` and tracks read releases by version in `openWhatsNewModal()` and `updateWhatsNewDot()`.
+- **Known issues and next steps.** Older lists backfill each member’s profile when that member signs in. Converting a legacy shared title on its first unwatch requires a connection for the Firestore transaction. On GitHub Pages, exercise create, join, leave, cross-account verdicts, and offline reload with real testers. Confirm that the deployed Firestore rules enforce list membership and allow the new fields. Observe Firebase Analytics and `errorLogs` during testing.
 
 ### v2.22.1 Mobile-native UX
 
@@ -9,7 +20,6 @@
 - Modal headers use circular SVG close buttons. Profile subscription, language, and genre options wrap as chips using their existing checkbox bindings.
 - Discover modes scroll in one row. The Active summary shows applied custom filters, and cards use smaller add and dismiss controls with year, media type, and rating in one line.
 - Updated `switchView()`, `renderRegionSubscriptions()`, `copyShareUrl()`, `renderPillFilterGroup()`, `renderCheckboxDropdown()`, `renderGroupCards()`, `updateDiscoverFilterUI()`, `renderTrendingSkeletons()`, `updateTrendingPlatformBadge()`, and `renderTrendingShelf()`. Updated Discover sheet event wiring and added the release to `APP_UPDATES`.
-- Next roadmap step is **v2.23.0 4-Friend Watch Circle**.
 
 ### v2.22.0 Multi-region streaming
 
@@ -286,7 +296,7 @@ Watchlist Studio is a personal media discovery and tracking app. It helps users 
 
 - **Known issues.** Pick Tonight can return fewer than two fresh picks when the regional catalog is sparse, titles lack card metadata, or the available titles are already saved or dismissed. TMDB and JustWatch coverage varies by country and service.
 - Verify all four regions live after publishing GitHub Pages and deploying the Worker.
-- **v2.23.0 4-Friend Watch Circle.**
+- Verify shared list access and verdict writes with real testers. Observe Firebase Analytics and `errorLogs`.
 
 
 ## 6. Working Rules

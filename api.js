@@ -71,11 +71,32 @@ function getPlatformBadgeClass(platform) {
     return PLATFORM_ALIASES.find(([, name]) => name === normalizedPlatform)?.[2] || 'bg-slate-700';
 }
 
+// Escape plain text before inserting it into HTML markup.
+function escapeHtml(str) {
+    const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+    return String(str ?? '').replace(/[&<>"']/g, character => entities[character]);
+}
+
 const watchProviderMaps = new Map();
+const candidatePlatformCache = new Map();
+const WATCH_PROVIDER_MAP_TTL = 7 * 24 * 60 * 60 * 1000;
 
 async function fetchWatchProviderMap(region = getActiveRegion()) {
-    if (!watchProviderMaps.has(region)) {
-        const providerMap = (async () => {
+    const cached = watchProviderMaps.get(region);
+    if (cached && cached.expiresAt > Date.now()) return cached.promise;
+
+    const storageKey = `watchlist_provider_map_${region}`;
+    const entry = { expiresAt: Infinity };
+    entry.promise = (async () => {
+        try {
+            const saved = JSON.parse(localStorage.getItem(storageKey));
+            if (Number.isFinite(saved?.expiresAt) && saved.expiresAt > Date.now()) {
+                const providerMap = new Map(saved.entries);
+                entry.expiresAt = saved.expiresAt;
+                return providerMap;
+            }
+        } catch (error) { /* Continue when browser storage is unavailable or invalid. */ }
+        try {
             const results = await Promise.allSettled(['movie', 'tv'].map(async mediaType => {
                 const response = await fetch(buildTMDBUrl(`/watch/providers/${mediaType}`, { watch_region: region }));
                 if (!response.ok) throw new Error(`TMDB provider lookup returned ${response.status}.`);
@@ -85,7 +106,6 @@ async function fetchWatchProviderMap(region = getActiveRegion()) {
             results.forEach(result => {
                 if (result.status === 'rejected') {
                     console.warn(`Could not load TMDB watch providers for ${region}.`, result.reason);
-                    watchProviderMaps.delete(region);
                     return;
                 }
                 result.value.forEach(provider => {
@@ -94,14 +114,35 @@ async function fetchWatchProviderMap(region = getActiveRegion()) {
                     providerIdsByName.get(name).add(String(provider.provider_id));
                 });
             });
-            return new Map([...providerIdsByName].map(([name, ids]) => [name, [...ids].join('|')]));
-        })();
-        watchProviderMaps.set(region, providerMap);
-    }
-    return watchProviderMaps.get(region);
+            const entries = [...providerIdsByName].map(([name, ids]) => [name, [...ids].join('|')]);
+            if (results.every(result => result.status === 'fulfilled')) {
+                entry.expiresAt = Date.now() + WATCH_PROVIDER_MAP_TTL;
+                try {
+                    localStorage.setItem(storageKey, JSON.stringify({ expiresAt: entry.expiresAt, entries }));
+                } catch (error) { /* Keep the in-memory map when browser storage is unavailable. */ }
+            }
+            return new Map(entries);
+        } finally {
+            if (entry.expiresAt === Infinity) watchProviderMaps.delete(region);
+        }
+    })();
+    watchProviderMaps.set(region, entry);
+    return entry.promise;
 }
 
-async function fetchCandidatePlatforms(mediaType, id, region = getActiveRegion()) {
+async function fetchCandidatePlatforms(mediaType, id, region = getActiveRegion(), refresh = false) {
+    const key = `${region}:${mediaType}:${id}`;
+    if (!refresh && candidatePlatformCache.has(key)) return candidatePlatformCache.get(key);
+    const request = requestCandidatePlatforms(mediaType, id, region);
+    candidatePlatformCache.set(key, request);
+    const availability = await request;
+    if (!availability.platformRegion && candidatePlatformCache.get(key) === request) {
+        candidatePlatformCache.delete(key);
+    }
+    return availability;
+}
+
+async function requestCandidatePlatforms(mediaType, id, region) {
     try {
         const response = await fetch(buildTMDBUrl(`/${mediaType}/${id}/watch/providers`));
         if (!response.ok) throw new Error(`TMDB provider lookup returned ${response.status}.`);
@@ -172,7 +213,7 @@ async function fetchTMDBDetails(queryTitle, mediaType, tmdbId, region = getActiv
             if (result) match = mapTMDBTitle(result, result.media_type);
         }
         if (match) {
-            const providers = await fetchCandidatePlatforms(match.mediaType, match.id, region);
+            const providers = await fetchCandidatePlatforms(match.mediaType, match.id, region, true);
             if (!providers.platformRegion) return { valid: false, error: `Could not refresh streaming availability for ${region}.` };
             const { id, mediaType: type, popularity, ...details } = match;
             return { valid: true, tmdbId: id, type, typeLabel: type === 'tv' ? '📺 TV Show' : '🎬 Movie', ...details, ...providers };

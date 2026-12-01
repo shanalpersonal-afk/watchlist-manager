@@ -195,7 +195,7 @@ function getGroupKey(item, groupBy) {
         case 'type':
             return item.type === 'tv' ? 'TV Shows' : 'Movies';
         case 'status':
-            return item.watched ? 'Watched' : 'To Watch';
+            return isItemWatchedForCurrentUser(item) ? 'Watched' : 'To Watch';
         default:
             return '';
     }
@@ -425,12 +425,64 @@ function getFilteredLibraryItems() {
 
 // Open a random title from the filtered To Watch list, with an all-list fallback.
 function surpriseMe() {
-    const filtered = getFilteredLibraryItems().filter(item => !item.watched);
-    const unwatched = filtered.length ? filtered : currentWatchlistItems.filter(item => !item.watched);
+    const filtered = getFilteredLibraryItems().filter(item => !isItemWatchedForCurrentUser(item));
+    const unwatched = filtered.length ? filtered : currentWatchlistItems.filter(item => !isItemWatchedForCurrentUser(item));
     if (!unwatched.length) { showToast('No To Watch titles are available yet.', 'info'); return; }
     const item = unwatched[Math.floor(Math.random() * unwatched.length)];
     trackEvent('surprise_me_used');
     openDetailPreview({ ...item, mediaType: item.mediaType || item.type, tonightPick: true }, true);
+}
+
+// Show reviews from other current members of the active list.
+function getFriendReviews(item, list = getActiveSharedList()) {
+    if (!list || item.listId !== list.id) return [];
+    return (list.members || []).flatMap(uid => {
+        const review = item.reviews?.[uid];
+        return uid !== currentUser?.uid && Number.isFinite(review?.watchedAt) ? [review] : [];
+    });
+}
+
+function formatReviewStars(stars) {
+    return Number.isInteger(stars) && stars >= 1 && stars <= 5 ? `${stars}⭐` : '';
+}
+
+const friendReviewTime = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+
+function formatFriendReviewTime(watchedAt) {
+    const minutes = Math.max(0, Math.floor((Date.now() - watchedAt) / 60000));
+    if (minutes < 60) return friendReviewTime.format(-minutes, 'minute');
+    if (minutes < 1440) return friendReviewTime.format(-Math.floor(minutes / 60), 'hour');
+    return friendReviewTime.format(-Math.floor(minutes / 1440), 'day');
+}
+
+// Keep the feed collapsed on list changes and open each review in the title preview.
+function renderFriendsActivityFeed() {
+    const feed = document.getElementById('friendsActivityFeed');
+    if (!feed) return;
+    const list = getActiveSharedList();
+    const activity = list ? currentWatchlistItems.flatMap(item =>
+        getFriendReviews(item, list).map(review => ({ item, review }))
+    ).sort((left, right) => right.review.watchedAt - left.review.watchedAt) : [];
+    const rows = document.getElementById('friendsActivityRows');
+    const listId = list?.id || '';
+    if (!activity.length || feed.dataset.listId !== listId) feed.open = false;
+    feed.dataset.listId = listId;
+    feed.classList.toggle('hidden', activity.length === 0);
+    document.getElementById('friendsActivitySummary').textContent = `🔥 Friends Recent (${activity.length})`;
+    rows.replaceChildren();
+    activity.forEach(({ item, review }) => {
+        const row = document.createElement('li');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'block w-full px-3 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800';
+        const label = [review.name || 'Friend', item.title || 'Untitled', formatReviewStars(review.stars)]
+            .filter(Boolean).map(escapeHtml).join(' • ');
+        button.innerHTML = `<span class="block break-words font-semibold">${label}</span>
+            <span class="block break-words text-slate-500 dark:text-slate-400">${review.note ? `“${escapeHtml(review.note)}” • ` : ''}${escapeHtml(formatFriendReviewTime(review.watchedAt))}</span>`;
+        button.addEventListener('click', () => openDetailPreview(item, true));
+        row.appendChild(button);
+        rows.appendChild(row);
+    });
 }
 
 // Watchlist rendering and batch selection.
@@ -463,8 +515,8 @@ function renderWatchlist() {
     }
 
     if (tuckWatched) {
-        const toWatch = items.filter(item => !item.watched);
-        const watched = items.filter(item => item.watched);
+        const toWatch = items.filter(item => !isItemWatchedForCurrentUser(item));
+        const watched = items.filter(item => isItemWatchedForCurrentUser(item));
         if (toWatch.length) renderWatchStatusSection(container, 'To Watch', toWatch, true, groupBy);
         if (watched.length) renderWatchStatusSection(container, 'Watched', watched, false, groupBy);
     } else {
@@ -537,6 +589,7 @@ function renderGroupCards(parentContainer, items) {
 
     items.forEach(item => {
         renderedDocIds.add(item.docId);
+        const isWatched = isItemWatchedForCurrentUser(item);
         const card = document.createElement('div');
         card.className = 'movie-card min-w-0';
         const hasFreeOnly = !(item.platforms || []).length && (item.freePlatforms || []).length > 0;
@@ -550,6 +603,8 @@ function renderGroupCards(parentContainer, items) {
         const poster = item.poster ? document.createElement('img') : document.createElement('div');
         poster.className = `library-poster aspect-[2/3] w-full cursor-pointer object-cover ${item.poster ? '' : 'flex items-center justify-center text-3xl'}`;
         if (item.poster) {
+            poster.loading = 'lazy';
+            poster.decoding = 'async';
             poster.src = item.poster;
             poster.alt = `Poster for ${item.title}`;
             poster.tabIndex = 0;
@@ -581,7 +636,7 @@ function renderGroupCards(parentContainer, items) {
         card.appendChild(posterFrame);
         const title = document.createElement('button');
         title.type = 'button';
-        title.className = `mt-2 block w-full truncate text-left text-sm font-semibold text-slate-900 dark:text-slate-100 ${item.watched ? 'text-slate-400 line-through' : ''}`;
+        title.className = `mt-2 block w-full truncate text-left text-sm font-semibold text-slate-900 dark:text-slate-100 ${isWatched ? 'text-slate-400 line-through' : ''}`;
         title.textContent = item.title || 'Untitled';
         title.addEventListener('click', () => openDetailPreview(item, true));
         card.appendChild(title);
@@ -589,9 +644,19 @@ function renderGroupCards(parentContainer, items) {
         bottom.className = 'mt-1 flex min-w-0 items-center justify-between gap-1 text-[10px]';
         const watched = document.createElement('button');
         watched.type = 'button';
-        watched.className = item.watched ? 'truncate font-semibold text-amber-600' : 'truncate font-semibold text-emerald-600';
-        watched.textContent = item.watched ? '↩️ Unwatch' : '✓ Watched';
-        watched.addEventListener('click', () => toggleWatched(item.docId));
+        watched.className = isWatched ? 'truncate font-semibold text-amber-600' : 'truncate font-semibold text-emerald-600';
+        watched.textContent = isWatched ? '↩️ Unwatch' : '✓ Watched';
+        watched.addEventListener('click', async () => {
+            if (activeListId !== 'personal' && !isWatched) {
+                openWatchVerdictModal(item);
+                return;
+            }
+            try {
+                await toggleWatched(item.docId);
+            } catch (error) {
+                showToast(`Could not update title: ${error.message}`, 'error');
+            }
+        });
         bottom.appendChild(watched);
         if (activeListId !== 'personal') {
             const attribution = document.createElement('span');
@@ -698,9 +763,10 @@ function renderCandidateResults(candidates) {
 
         if (candidate.poster) {
             const poster = document.createElement('img');
+            poster.loading = 'lazy';
+            poster.decoding = 'async';
             poster.src = candidate.poster;
             poster.alt = `Poster for ${candidate.title}`;
-            poster.loading = 'lazy';
             poster.className = 'h-40 w-28 rounded-lg object-cover cursor-pointer';
             poster.tabIndex = 0;
             poster.setAttribute('role', 'button');
