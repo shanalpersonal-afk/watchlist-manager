@@ -244,6 +244,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('mobileNavSharedBtn')?.addEventListener('click', () => openCircleModal());
     ['closeDetailPreviewBtn', 'closeDetailPreviewBackdrop'].forEach(id => document.getElementById(id)?.addEventListener('click', closeDetailPreview));
     document.getElementById('detailPreviewActionBtn')?.addEventListener('click', handleDetailPreviewAction);
+    document.getElementById('detailPreviewWatchedBtn')?.addEventListener('click', () => markTonightTitleWatched(activePreviewItem));
     ['closeWatchVerdictBtn', 'closeWatchVerdictBackdrop'].forEach(id => document.getElementById(id)?.addEventListener('click', closeWatchVerdictModal));
     document.getElementById('watchVerdictForm')?.addEventListener('submit', submitWatchVerdict);
     document.getElementById('skipWatchVerdictBtn')?.addEventListener('click', event => submitWatchVerdict(event, true));

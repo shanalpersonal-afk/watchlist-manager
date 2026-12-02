@@ -8,6 +8,45 @@ let tonightFreshLoadToken = 0;
 let friendSearchTimer = null;
 let friendSearchToken = 0;
 let friendSearchProfiles = [];
+// Select accepted friends when creating a shared list.
+const selectedSharedListFriendUids = new Set();
+
+function getSelectedSharedListFriendProfiles() {
+    return getAcceptedFriendProfiles().filter(profile => selectedSharedListFriendUids.has(profile.uid));
+}
+
+function clearSelectedSharedListFriendProfiles() {
+    selectedSharedListFriendUids.clear();
+    renderCreateSharedListFriendPills();
+}
+
+function renderCreateSharedListFriendPills() {
+    const container = document.getElementById('createSharedListFriendInvites');
+    const pills = document.getElementById('createSharedListFriendPills');
+    if (!container || !pills) return;
+    const friends = getAcceptedFriendProfiles();
+    selectedSharedListFriendUids.forEach(uid => {
+        if (!acceptedFriendUids.has(uid)) selectedSharedListFriendUids.delete(uid);
+    });
+    container.classList.toggle('hidden', !friends.length);
+    pills.replaceChildren(...friends.map(friend => {
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.className = 'min-h-11 max-w-full break-words rounded-full border border-slate-300 px-3 text-xs font-semibold aria-pressed:border-sky-500 aria-pressed:bg-sky-100 dark:border-slate-700 dark:aria-pressed:bg-sky-950';
+        const updatePill = () => {
+            const selected = selectedSharedListFriendUids.has(friend.uid);
+            pill.setAttribute('aria-pressed', String(selected));
+            pill.textContent = `${selected ? '✓ ' : ''}${friend.name}`;
+        };
+        updatePill();
+        pill.addEventListener('click', () => {
+            if (selectedSharedListFriendUids.has(friend.uid)) selectedSharedListFriendUids.delete(friend.uid);
+            else selectedSharedListFriendUids.add(friend.uid);
+            updatePill();
+        });
+        return pill;
+    }));
+}
 
 // Lock background scrolling while any modal is visible.
 function initModalScrollLock() {
@@ -76,6 +115,7 @@ function openCircleModal(tabId = 'circleFriendsTab') {
     document.getElementById('sharedListsStatus').textContent = '';
     selectCircleTab(document.getElementById(tabId));
     renderCircleFriends();
+    renderCreateSharedListFriendPills();
     showModal('sharedListModal');
     document.getElementById(tabId).focus();
 }
@@ -254,6 +294,7 @@ async function openDetailPreview(item, isSaved = Boolean(item?.docId), reviewLis
     const overview = document.getElementById('detailPreviewOverview');
     const aiReason = document.getElementById('detailPreviewAIReason');
     const action = document.getElementById('detailPreviewActionBtn');
+    const watchedAction = document.getElementById('detailPreviewWatchedBtn');
     const manageActions = document.getElementById('detailPreviewManageActions');
     const trailerButton = document.getElementById('detailPreviewTrailerBtn');
     const shareButton = document.getElementById('detailPreviewShareBtn');
@@ -270,7 +311,10 @@ async function openDetailPreview(item, isSaved = Boolean(item?.docId), reviewLis
     }
     const showHideSuggestion = !isSaved && Boolean(tmdbId);
     document.getElementById('hideSuggestionBtn').classList.toggle('hidden', !showHideSuggestion);
-    action.classList.toggle('col-span-2', !showHideSuggestion);
+    const isWatched = isSaved && isItemWatchedForCurrentUser(item);
+    action.classList.toggle('hidden', isSaved && !isWatched);
+    watchedAction.classList.toggle('col-span-2', showHideSuggestion || (isSaved && !isWatched));
+    watchedAction.disabled = isWatched;
     const imageUrl = item.poster || null;
     poster.classList.toggle('hidden', !imageUrl);
     fallback.classList.toggle('hidden', Boolean(imageUrl));
@@ -299,7 +343,7 @@ async function openDetailPreview(item, isSaved = Boolean(item?.docId), reviewLis
     };
     const savedRegion = isSaved ? getItemPlatformRegion(item) : item.platformRegion;
     renderProviders(item, savedRegion || region);
-    action.textContent = isSaved ? (isItemWatchedForCurrentUser(item) ? '↩️ Mark To Watch' : '✓ Mark Watched') : '+ Add to Watchlist';
+    action.textContent = isSaved ? '↩️ Mark To Watch' : '+ Add to Watchlist';
     manageActions?.classList.toggle('hidden', !isSaved);
     if (tmdbId && (savedRegion !== region || !Array.isArray(item.platforms) || !Array.isArray(item.freePlatforms))) {
         platforms.textContent = `Loading streaming availability for ${getRegionConfig(region).countryName}…`;
@@ -389,12 +433,6 @@ async function handleDetailPreviewAction() {
     if (!preview) return;
     const savedItem = activePreviewSaved ? currentWatchlistItems.find(item => item.docId === preview.docId) : null;
     if (activePreviewSaved && !savedItem) return closeDetailPreview();
-    const isWatched = savedItem && isItemWatchedForCurrentUser(savedItem);
-    if (savedItem && !isWatched) {
-        closeDetailPreview();
-        openWatchVerdictModal(savedItem);
-        return;
-    }
     const action = document.getElementById('detailPreviewActionBtn');
     if (action?.disabled) return;
     if (action) action.disabled = true;
@@ -414,18 +452,32 @@ async function handleDetailPreviewAction() {
     }
 }
 
-// Open the verdict sheet for a saved title, with sharing off by default.
-function openWatchVerdictModal(item) {
+// Open the watched flow from the Hero or title preview.
+function markTonightTitleWatched(item) {
+    if (openWatchVerdictModal(item, true) && activePreviewItem === item) closeDetailPreview();
+}
+
+// Open the verdict sheet with sharing off by default.
+function openWatchVerdictModal(item, allowUnsaved = false) {
     const user = currentUser;
-    const savedItem = currentWatchlistItems.find(entry => entry.docId === item.docId);
-    if (!user || !savedItem || isItemWatchedForCurrentUser(savedItem)) return;
-    const list = savedItem.listId ? getActiveSharedList() : null;
-    if (savedItem.listId && savedItem.listId !== list?.id) return;
-    const review = list ? savedItem.reviews?.[user.uid] : savedItem.watchVerdict;
-    const verdict = { docId: savedItem.docId, listId: savedItem.listId, memberIds: new Set([user.uid]), stars: review?.stars ?? null,
-        allFriends: true, selectedFriendUids: new Set() };
+    if (!user || !item) return;
+    const savedItem = allowUnsaved ? findActiveWatchlistTitle(item)
+        : currentWatchlistItems.find(entry => entry.docId === item.docId);
+    if (!savedItem && !allowUnsaved) return;
+    if (savedItem && isItemWatchedForCurrentUser(savedItem)) {
+        if (allowUnsaved) showToast('This title is already watched.', 'info');
+        return;
+    }
+    const targetItem = savedItem || item;
+    const list = getActiveSharedList();
+    const review = list ? savedItem?.reviews?.[user.uid] : savedItem?.watchVerdict;
+    const verdict = {
+        item: targetItem, docId: savedItem?.docId, listId: list?.id, scope: activeListId,
+        uid: user.uid, memberIds: new Set([user.uid]), stars: review?.stars ?? null,
+        allFriends: true, selectedFriendUids: new Set()
+    };
     activeWatchVerdict = verdict;
-    document.getElementById('watchVerdictItemTitle').textContent = savedItem.title || 'Untitled';
+    document.getElementById('watchVerdictItemTitle').textContent = targetItem.title || 'Untitled';
     document.getElementById('verdictNoteInput').value = review?.note || '';
     document.getElementById('watchVerdictStatus').classList.add('hidden');
     document.getElementById('saveWatchVerdictBtn').disabled = false;
@@ -476,6 +528,7 @@ function openWatchVerdictModal(item) {
     updateStars();
     showModal('watchVerdictModal');
     document.getElementById('closeWatchVerdictBtn').focus();
+    return true;
 }
 
 function renderWatchVerdictAudience() {
@@ -489,7 +542,7 @@ function renderWatchVerdictAudience() {
     sharing.classList.toggle('hidden', !friends.length);
     if (!friends.length) toggle.checked = false;
     group.classList.toggle('hidden', !toggle.checked);
-    saveButton.textContent = toggle.checked ? 'Save & Share' : 'Save';
+    saveButton.textContent = toggle.checked ? 'Save & Share' : verdict.docId ? 'Save' : 'Save & Mark Watched';
     group.replaceChildren();
     for (const uid of verdict.selectedFriendUids) {
         if (!acceptedFriendUids.has(uid)) verdict.selectedFriendUids.delete(uid);
@@ -541,6 +594,7 @@ async function submitWatchVerdict(event, skipReview = false) {
     saveButton.disabled = true;
     skipButton.disabled = true;
     try {
+        if (currentUser?.uid !== verdict.uid || activeListId !== verdict.scope) throw new Error('The active list changed. Open the title again.');
         const memberIds = [...verdict.memberIds];
         if (skipReview && !memberIds.length) memberIds.push(currentUser.uid);
         const share = !skipReview && document.getElementById('shareWithFriendsToggle').checked;
@@ -548,7 +602,13 @@ async function submitWatchVerdict(event, skipReview = false) {
         if (share && !audience.length) throw new Error('Select at least one friend to share with.');
         if (share && verdict.listId && !verdict.memberIds.has(currentUser.uid)) throw new Error('Select yourself as a watcher to share this title.');
         const note = document.getElementById('verdictNoteInput').value;
-        await saveWatchVerdict(verdict.docId, memberIds, verdict.stars, note, audience, skipReview);
+        if (verdict.docId) {
+            await saveWatchVerdict(verdict.docId, memberIds, verdict.stars, note, audience, skipReview);
+        } else {
+            await saveNewWatchedTitle(verdict.item, memberIds, verdict.stars, note, audience, skipReview);
+        }
+        if (currentUser?.uid === verdict.uid && activeListId === verdict.scope &&
+            memberIds.includes(verdict.uid)) advanceTonightAfterWatched(verdict.item);
         if (activeWatchVerdict === verdict) {
             closeWatchVerdictModal();
             showToast(share ? 'Marked watched and shared.' : 'Marked as watched.');

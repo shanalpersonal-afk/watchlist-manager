@@ -1153,6 +1153,19 @@ function getTonightHeroDeck(circle, ready, fresh) {
     return tonightHeroDeck;
 }
 
+// Move past a watched title without resetting the other picks.
+function advanceTonightAfterWatched(item) {
+    if (tonightHeroListId !== activeListId) return;
+    const keys = getHeroTitleKeys(item);
+    keys.forEach(key => tonightHeroSeen.add(key));
+    tonightHeroDeck = tonightHeroDeck.filter(pick => {
+        if (!getHeroTitleKeys(pick.item).some(key => keys.includes(key))) return true;
+        if (pick === tonightHeroDeck[0]) rememberTonightHero(pick);
+        return false;
+    });
+    updateTonightHome();
+}
+
 function renderTonightHero(picks, loading) {
     const hero = document.getElementById('tonightHero');
     const pick = picks[0];
@@ -1168,7 +1181,7 @@ function renderTonightHero(picks, loading) {
 
     const poster = createTonightPoster(item, 'w-24 shrink-0 self-start sm:w-36', () => {
         const current = hero.tonightPick;
-        if (current) openDetailPreview(current.item, current.saved === true,
+        if (current) openDetailPreview({ ...current.item, tonightPick: true }, current.saved === true,
             current.list || getActiveSharedList(), current.fromUid ? current.review : null);
     });
     hero.innerHTML = `<div class="flex gap-4">
@@ -1183,7 +1196,8 @@ function renderTonightHero(picks, loading) {
     </div>
     <div class="mt-3 flex flex-wrap items-center gap-2 text-sm font-semibold">
         <a target="_blank" rel="noopener noreferrer" class="inline-flex min-h-11 items-center rounded-lg border border-sky-300 px-3 dark:border-sky-800">▶ Trailer</a>
-        <button type="button" class="min-h-11 rounded-lg bg-sky-700 px-3 text-white disabled:opacity-50">${pick.saved ? '✓ Watched' : '+ Add'}</button>
+        <button type="button" class="min-h-11 rounded-lg border border-sky-600 px-3 text-sky-700 dark:text-sky-300 disabled:opacity-50">✓ Watched</button>
+        <button type="button" class="${pick.saved ? 'hidden ' : ''}min-h-11 rounded-lg bg-sky-700 px-3 text-white disabled:opacity-50">+ Add</button>
         <button type="button" class="min-h-11 rounded-lg px-2 disabled:opacity-50" ${picks.length < 2 ? 'disabled' : ''}>🎲 Next Pick</button>
     </div>`;
     hero.firstElementChild.prepend(poster);
@@ -1191,20 +1205,24 @@ function renderTonightHero(picks, loading) {
     trailer.href = `https://www.youtube.com/results?search_query=${encodeURIComponent(`${item.title || ''} trailer`)}`;
     trailer.addEventListener('click', () => trackEvent('hero_converted', { source: item.heroSourceKey, action: 'trailer' }));
     const id = item.id || item.tmdbId;
-    if (id) fetchTMDBTrailerUrl(item.mediaType || item.type, id).then(url => { trailer.href = url; });
+    if (id) fetchTMDBTrailerUrl(item.mediaType || item.type, id).then(url => { if (url) trailer.href = url; });
 
-    const [action, next] = hero.lastElementChild.querySelectorAll('button');
-    action.addEventListener('click', async () => {
-        trackEvent('hero_converted', { source: item.heroSourceKey, action: pick.saved ? 'watched' : 'add' });
-        if (pick.saved) return openWatchVerdictModal(item);
-        action.disabled = true;
+    const [watched, add, next] = hero.lastElementChild.querySelectorAll('button');
+    watched.addEventListener('click', () => {
+        trackEvent('hero_converted', { source: item.heroSourceKey, action: 'watched' });
+        const currentPick = hero.tonightPick;
+        if (currentPick) markTonightTitleWatched(currentPick.item);
+    });
+    add.addEventListener('click', async () => {
+        trackEvent('hero_converted', { source: item.heroSourceKey, action: 'add' });
+        add.disabled = true;
         try {
             const added = await saveCandidateToWatchlist(item);
             showToast(added ? 'Added to your watchlist.' : 'This title is already saved.', added ? 'success' : 'info');
         } catch (error) {
             showToast(`Could not update title: ${error.message}`, 'error');
         } finally {
-            action.disabled = false;
+            add.disabled = false;
         }
     });
     next.addEventListener('click', () => {

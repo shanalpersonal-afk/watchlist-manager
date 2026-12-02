@@ -1,11 +1,19 @@
 # Project Context: Watchlist Studio
 
-**Current version and status.** v2.25.0 is implemented in the browser source. Live verification on GitHub Pages and confirmation of deployed Firestore rules are pending.
+**Current version and status.** PlayNext v2.25.2 is implemented in the browser source. Live GitHub Pages verification and confirmation of deployed Firestore rules are pending.
+
+### v2.25.2 Mark Watched from Tonight and add friends to Shared Lists
+
+- **Watch This Tonight** and its title preview offer **✓ Watched** for saved titles and unsaved Fresh and Circle picks. The verdict sheet supports an optional rating, note, and sharing with accepted friends. **Just Mark Watched** skips those options. A new watched title saves to the active Library with regional streaming availability, and Tonight moves past the watched pick.
+- In Circle's **Shared Lists** tab, select accepted friends while creating a list or tap a friend pill on an existing list to add them directly. Members already added are labeled on each card. The six-character invite code and **Copy Link** remain available.
+- `markTonightTitleWatched()` in `modals.js` opens the verdict flow. `addFriendToSharedList()` in `store.js` updates list membership and the member profile together.
+- On GitHub Pages, check the watched flow in both personal and shared Libraries, and verify that deployed Firestore rules support direct adds by owners and members with two tester accounts.
+- **Next steps.** Pause and gather real tester analytics on PlayNext, then build 📷 Photo / Screenshot-to-Watchlist.
 
 ### v2.25.1 PlayNext rebrand
 
 - Updated user-facing app identity and tagline to **PlayNext** and **“Stop scrolling. Know what to watch next.”** across `index.html`, `manifest.json`, `tour.js`, share text, and `README.md`. Added the v2.25.1 What's New entry dated 2026-12-02.
-- **Current version and status.** v2.25.1 is implemented in the browser source. Live GitHub Pages verification is pending.
+- **Release status.** v2.25.1 was implemented in the browser source.
 - Repository and GitHub Pages URL `/watchlist-manager/`, Firestore collection names, localStorage keys, and existing DOM IDs remain unchanged.
 - **Next steps.** Pause and gather real tester analytics on PlayNext, then build 📷 Photo / Screenshot-to-Watchlist.
 
@@ -341,7 +349,7 @@ Watchlist Studio is a personal media discovery and tracking app. It helps users 
 
 ## 5. Remaining Next Steps
 
-- Pause feature work and gather real tester analytics and feedback on Circle, audience sharing, and Tonight. Then build 📷 Photo / Screenshot-to-Watchlist.
+- Pause feature work and gather real tester analytics on PlayNext, then build 📷 Photo / Screenshot-to-Watchlist.
 - **Known issues.** Pick Tonight can return fewer than two fresh picks when the regional catalog is sparse, titles lack card metadata, or the available titles are already saved or dismissed. TMDB and JustWatch coverage varies by country and service.
 - Verify Tonight on GitHub Pages with cold and cached profiles, all four regions, both deep-link types, and a 500-title Library. Measure warm first-render latency on a phone and deploy the updated Worker for the compressed AI prompt.
 - Verify shared list access and verdict writes with real testers. Observe Firebase Analytics and `errorLogs`.

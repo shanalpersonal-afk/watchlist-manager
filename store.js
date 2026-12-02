@@ -33,7 +33,7 @@ function logAppError(source, error) {
         db.collection('errorLogs').add({
             message,
             source: String(source || 'unknown'),
-            version: 'v2.25.0',
+            version: 'v2.25.2',
             userAgent: navigator.userAgent,
             uid: currentUser.uid,
             timestamp: firebase.firestore.FieldValue.serverTimestamp()
@@ -402,6 +402,7 @@ function clearCircleSubscriptions() {
     incomingFriendPicks = [];
     document.getElementById('friendshipsStatus').textContent = '';
     renderCircleFriends();
+    clearSelectedSharedListFriendProfiles();
 }
 
 function loadFriendships() {
@@ -418,6 +419,8 @@ function loadFriendships() {
             if (friendship.status === 'accepted') acceptedFriendUids.add(getOtherFriendProfile(friendship).uid);
         });
         renderCircleFriends();
+        renderCreateSharedListFriendPills();
+        renderSharedLists();
         document.getElementById('friendshipsStatus').textContent = message;
         renderWatchVerdictAudience();
         updateTonightHome();
@@ -537,7 +540,7 @@ async function publishFriendPick(item, stars, note, audienceUids, batch = null) 
 
 // Keep a display profile on the list so members can identify each other.
 function getSharedListMemberProfile(user) {
-    return { name: user.displayName || user.email, photoURL: user.photoURL || '' };
+    return { name: user.displayName || user.name || user.email || 'User', photoURL: user.photoURL || '' };
 }
 
 function getActiveSharedList() {
@@ -605,12 +608,16 @@ async function createSharedList() {
     if (createButton) createButton.disabled = true;
     try {
         const user = currentUser;
+        const invitedProfiles = getSelectedSharedListFriendProfiles();
         const list = {
             name,
             ownerId: user.uid,
             inviteCode,
-            members: [user.uid],
-            memberProfiles: { [user.uid]: getSharedListMemberProfile(user) }
+            members: [user.uid, ...invitedProfiles.map(profile => profile.uid)],
+            memberProfiles: {
+                [user.uid]: getSharedListMemberProfile(user),
+                ...Object.fromEntries(invitedProfiles.map(profile => [profile.uid, getSharedListMemberProfile(profile)]))
+            }
         };
         const listRef = await db.collection('lists').add(list);
         if (currentUser?.uid !== user.uid) return;
@@ -620,6 +627,7 @@ async function createSharedList() {
         updateActiveListControls();
         renderSharedLists();
         nameInput.value = '';
+        clearSelectedSharedListFriendProfiles();
         if (status) status.textContent = 'Shared list created.';
         switchActiveList(listRef.id);
     } catch (error) {
@@ -629,6 +637,23 @@ async function createSharedList() {
         isCreatingList = false;
         if (createButton) createButton.disabled = false;
     }
+}
+
+// Add an accepted friend directly to a shared list.
+async function addFriendToSharedList(listId, friendProfile) {
+    const user = currentUser;
+    const list = userSharedLists.find(entry => entry.id === listId);
+    const friend = getAcceptedFriendProfiles().find(profile => profile.uid === friendProfile?.uid);
+    if (!db || !user || !list || !friend ||
+        (list.ownerId !== user.uid && !list.members?.includes(user.uid))) {
+        throw new Error('This friend cannot be added to the list.');
+    }
+    if (list.members?.includes(friend.uid)) return;
+    await db.collection('lists').doc(listId).update({
+        members: firebase.firestore.FieldValue.arrayUnion(friend.uid),
+        [`memberProfiles.${friend.uid}`]: getSharedListMemberProfile(friend)
+    });
+    if (currentUser?.uid === user.uid) showToast(`Added ${friend.name} to ${list.name || 'Shared List'}`);
 }
 
 async function joinSharedList(code) {
@@ -789,6 +814,7 @@ function renderSharedLists() {
         container.appendChild(empty);
         return;
     }
+    const acceptedFriends = getAcceptedFriendProfiles();
     userSharedLists.forEach(list => {
         const row = document.createElement('div');
         row.className = 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 p-3';
@@ -823,8 +849,43 @@ function renderSharedLists() {
         leave.addEventListener('click', () => leaveOrDeleteSharedList(list.id));
         actions.append(copy, leave);
         row.append(details, actions);
+        if (acceptedFriends.length) row.append(createSharedListFriendRow(list, acceptedFriends));
         container.appendChild(row);
     });
+}
+
+// Show eligible friends and identify those already in the list.
+function createSharedListFriendRow(list, acceptedFriends) {
+    const addFriends = document.createElement('div');
+    addFriends.className = 'w-full border-t border-slate-200 pt-2 dark:border-slate-800';
+    const friendLabel = document.createElement('p');
+    friendLabel.className = 'mb-1 text-xs font-semibold';
+    friendLabel.textContent = 'Add Friends';
+    addFriends.appendChild(friendLabel);
+    const friendPills = document.createElement('div');
+    friendPills.className = 'flex flex-wrap gap-1';
+    const listName = list.name || 'Shared List';
+    acceptedFriends.forEach(profile => {
+        const isMember = list.members?.includes(profile.uid);
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.disabled = Boolean(isMember);
+        pill.className = 'min-h-11 max-w-full break-words rounded-full border border-slate-300 px-3 text-xs font-semibold disabled:border-emerald-300 disabled:text-emerald-700 dark:border-slate-700 dark:disabled:border-emerald-900 dark:disabled:text-emerald-300';
+        pill.textContent = isMember ? `✓ Added · ${profile.name}` : `+ ${profile.name}`;
+        pill.setAttribute('aria-label', isMember ? `${profile.name} is already in ${listName}` : `Add ${profile.name} to ${listName}`);
+        pill.addEventListener('click', async () => {
+            pill.disabled = true;
+            try {
+                await addFriendToSharedList(list.id, profile);
+            } catch (error) {
+                pill.disabled = false;
+                showToast(`Could not add ${profile.name} to ${listName}.`, 'error');
+            }
+        });
+        friendPills.appendChild(pill);
+    });
+    addFriends.appendChild(friendPills);
+    return addFriends;
 }
 
 const tonightListListeners = new Map();
@@ -950,13 +1011,47 @@ function setupFirebaseListener() {
     }
 }
 
+const pendingWatchlistTitleSaves = new Set();
+
+function findActiveWatchlistTitle(item) {
+    const [identity, titleKey] = getHeroTitleKeys(item);
+    return currentWatchlistItems.find(entry => item.docId && entry.docId === item.docId) ||
+        currentWatchlistItems.find(entry => getTonightTitleKey(entry) === identity) ||
+        currentWatchlistItems.find(entry => titleKey && getHeroTitleKeys(entry).includes(titleKey));
+}
+
+// Build the same watchlist record for To Watch and watched saves.
+function buildWatchlistTitle(candidate, providers, user, listId) {
+    return {
+        tmdbId: candidate.id || null,
+        type: candidate.mediaType,
+        typeLabel: candidate.mediaType === 'tv' ? '📺 TV Show' : '🎬 Movie',
+        title: candidate.title || 'Untitled',
+        year: candidate.year ?? 'N/A',
+        genre: candidate.genre || 'General',
+        genreIds: candidate.genreIds || [],
+        runtime: candidate.runtime || null,
+        addedAt: Date.now(),
+        rating: candidate.rating ?? 'N/A',
+        language: candidate.language || 'Unknown Language',
+        poster: candidate.poster || null,
+        overview: candidate.overview || '',
+        ...providers,
+        watched: false,
+        addedBy: user.displayName || user.email || 'User',
+        userId: user.uid,
+        ...(listId !== 'personal' ? { listId, watchedBy: [] } : {})
+    };
+}
+
 async function saveCandidateToWatchlist(candidate, button = null) {
     const user = currentUser;
     const listId = activeListId;
-    if (!user || !db) {
-        throw new Error('Please sign in before adding titles.');
-    }
+    if (!user || !db) throw new Error('Please sign in before adding titles.');
     if (isAlreadyInWatchlist(candidate)) return false;
+    const saveKey = JSON.stringify([user.uid, listId, getTonightTitleKey(candidate)]);
+    if (pendingWatchlistTitleSaves.has(saveKey)) throw new Error('This title is already being saved.');
+    pendingWatchlistTitleSaves.add(saveKey);
     if (button) {
         button.disabled = true;
         button.textContent = 'Adding...';
@@ -965,26 +1060,7 @@ async function saveCandidateToWatchlist(candidate, button = null) {
     try {
         const providers = await fetchCandidatePlatforms(candidate.mediaType, candidate.id);
         if (currentUser?.uid !== user.uid) throw new Error('Your sign-in changed. Please search again.');
-        await db.collection('watchlist').add({
-            tmdbId: candidate.id,
-            type: candidate.mediaType,
-            typeLabel: candidate.mediaType === 'tv' ? '📺 TV Show' : '🎬 Movie',
-            title: candidate.title,
-            year: candidate.year,
-            genre: candidate.genre,
-            genreIds: candidate.genreIds || [],
-            runtime: candidate.runtime || null,
-            addedAt: Date.now(),
-            rating: candidate.rating,
-            language: candidate.language,
-            poster: candidate.poster,
-            overview: candidate.overview || '',
-            ...providers,
-            watched: false,
-            addedBy: user.displayName || user.email,
-            userId: user.uid,
-            ...(listId !== 'personal' ? { listId, watchedBy: [] } : {})
-        });
+        await db.collection('watchlist').add(buildWatchlistTitle(candidate, providers, user, listId));
         trackEvent('title_added', { media_type: candidate.mediaType });
         if (button) button.textContent = '✓ Added';
         return true;
@@ -994,6 +1070,8 @@ async function saveCandidateToWatchlist(candidate, button = null) {
             button.textContent = '+ Add to Watchlist';
         }
         throw error;
+    } finally {
+        pendingWatchlistTitleSaves.delete(saveKey);
     }
 }
 
@@ -1082,6 +1160,64 @@ async function saveWatchVerdict(docId, memberIds, stars, note, audienceUids, ski
     }
     if (audienceUids.length) await publishFriendPick(item, stars, note, audienceUids, batch);
     await batch.commit();
+}
+
+// Save a new watched title and any friend pick in one Firestore commit.
+async function saveNewWatchedTitle(item, memberIds, stars, note, audienceUids, skipReview) {
+    const user = currentUser;
+    if (!db || !user) throw new Error('Sign in before marking a title watched.');
+    const listId = activeListId;
+    const region = getActiveRegion();
+    const candidate = { ...item, id: item.tmdbId || item.id, mediaType: item.mediaType || item.type };
+    const saveKey = JSON.stringify([user.uid, listId, getTonightTitleKey(candidate)]);
+    if (pendingWatchlistTitleSaves.has(saveKey)) throw new Error('This title is already being saved.');
+    pendingWatchlistTitleSaves.add(saveKey);
+    try {
+        const existing = findActiveWatchlistTitle(item);
+        if (existing) {
+            if (!isItemWatchedForCurrentUser(existing)) {
+                await saveWatchVerdict(existing.docId, memberIds, stars, note, audienceUids, skipReview);
+            }
+            return;
+        }
+
+        const { platformRegion, platform, platforms, freePlatforms } = item;
+        const hasAvailability = platformRegion === region && typeof platform === 'string' &&
+            Array.isArray(platforms) && Array.isArray(freePlatforms);
+        const providers = hasAvailability ? { platformRegion, platform, platforms, freePlatforms }
+            : await fetchCandidatePlatforms(candidate.mediaType, candidate.id, region);
+        if (currentUser?.uid !== user.uid || activeListId !== listId || getActiveRegion() !== region) {
+            throw new Error('Your active list or streaming region changed. Open the title again.');
+        }
+        const savedDuringLookup = findActiveWatchlistTitle(item);
+        if (savedDuringLookup) {
+            if (!isItemWatchedForCurrentUser(savedDuringLookup)) {
+                await saveWatchVerdict(savedDuringLookup.docId, memberIds, stars, note, audienceUids, skipReview);
+            }
+            return;
+        }
+
+        const watchedAt = Date.now();
+        const review = { stars, note: note.trim().slice(0, 120), watchedAt };
+        const title = { ...buildWatchlistTitle(candidate, providers, user, listId), watched: true, watchedAt };
+        if (listId !== 'personal') {
+            const list = getActiveSharedList();
+            if (!list) throw new Error('This shared list is no longer available.');
+            title.watchedBy = memberIds.filter(uid => list.members.includes(uid));
+            if (!title.watchedBy.length) throw new Error('Select at least one watcher.');
+            if (!skipReview) title.reviews = { [user.uid]: { ...review, name: getSharedListMemberProfile(user).name } };
+        } else if (!skipReview && (review.stars || review.note)) {
+            title.watchVerdict = review;
+        }
+
+        const batch = db.batch();
+        batch.set(db.collection('watchlist').doc(), title);
+        if (audienceUids.length) await publishFriendPick(title, stars, note, audienceUids, batch);
+        await batch.commit();
+        trackEvent('title_added', { media_type: candidate.mediaType });
+    } finally {
+        pendingWatchlistTitleSaves.delete(saveKey);
+    }
 }
 
 async function toggleWatched(docId) {
