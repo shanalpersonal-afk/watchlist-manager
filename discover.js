@@ -396,6 +396,7 @@ function mapTrendingResult(result, mediaType = result.media_type) {
     const genreId = result.genre_ids?.[0];
     return {
         genreIds: result.genre_ids || [],
+        runtime: result.runtime ?? null,
         id: result.id,
         mediaType,
         title: result.title || result.name,
@@ -782,11 +783,13 @@ function renderTrendingShelf(candidates, append = false) {
 
 // Tonight keeps network work out of the first render and ranks local titles immediately.
 const TONIGHT_CACHE_TTL = 24 * 60 * 60 * 1000;
-let tonightSituation = 'all';
+const TONIGHT_FAMILY_EXCLUDED_GENRES = [27, 80, 53, 10752, 10768];
+const TONIGHT_BINGE_TV_GENRES = [18, 9648, 80, 10765, 10759];
+let tonightTimeSlot = 'all';
+let tonightFamilySafe = false;
 let tonightMyOtts = null;
 let tonightHeroIndex = 0;
 let tonightHomeCache = null;
-const tonightSavedMetadata = new Map();
 const tonightSavedAvailability = new Map();
 const tonightRowSignatures = new Map();
 let tonightHeroSignature = '';
@@ -803,7 +806,9 @@ function initTonightHome() {
         const chip = event.target.closest('button');
         if (!chip) return;
         if (chip.id === 'tonightMyOttsToggle') tonightMyOtts = !useTonightMyOtts();
-        else tonightSituation = chip.dataset.situation;
+        else if (chip.id === 'tonightFamilyToggle') tonightFamilySafe = !tonightFamilySafe;
+        else if (chip.dataset.timeSlot) tonightTimeSlot = chip.dataset.timeSlot;
+        else return;
         tonightHeroIndex = 0;
         updateTonightHome();
     });
@@ -811,11 +816,11 @@ function initTonightHome() {
 }
 
 function resetTonightHome() {
-    tonightSituation = 'all';
+    tonightTimeSlot = 'all';
+    tonightFamilySafe = false;
     tonightMyOtts = null;
     tonightHeroIndex = 0;
     tonightHomeCache = null;
-    tonightSavedMetadata.clear();
     tonightSavedAvailability.clear();
     tonightRowSignatures.clear();
     tonightHeroSignature = '';
@@ -831,19 +836,38 @@ function getTonightTitleKey(item) {
     return `${item.mediaType || item.type}:${id || item.docId}:${item.id || item.tmdbId ? '' : item.year || ''}`;
 }
 
-function scoreTonightSituation(item, situation) {
+function scoreTonightSituation(item, timeSlot, isFamilySafe) {
     const type = item.mediaType || item.type;
-    const genres = new Set([...(item.genreIds || []).map(id => TMDB_GENRES[id]), item.genre]);
-    const light = ['Comedy', 'Animation', 'Family', 'Kids'].some(genre => genres.has(genre));
-    const heavy = ['Horror', 'Thriller', 'Crime', 'Mystery', 'War', 'War & Politics'].some(genre => genres.has(genre));
-    const runtime = Number(item.runtime) || item.minimumRuntime || 0;
-    switch (situation) {
-        case 'quick': return type === 'tv' && light && !heavy ? (runtime > 40 ? 0 : (runtime ? 4 : 2)) : 0;
-        case 'movie': return type === 'movie' ? (runtime >= 85 && runtime <= 130 ? 4 : 2) : 0;
-        case 'binge': return type === 'movie' ? (runtime >= 120 ? 3 : 0) : (heavy || genres.has('Drama') ? 3 : 0);
-        case 'family': return heavy ? 0 : (light ? 4 : (genres.has('Drama') || !item.genre || item.genre === 'General' ? 0 : 1));
-        default: return 1;
+    const genreIds = (item.genreIds || []).map(Number);
+    const hasGenre = ids => ids.some(id => genreIds.includes(id) || item.genre === TMDB_GENRES[id]);
+    if (isFamilySafe && hasGenre(TONIGHT_FAMILY_EXCLUDED_GENRES)) return 0;
+
+    const runtime = Number(item.runtime);
+    const hasRuntime = Number.isFinite(runtime) && runtime > 0;
+    if (timeSlot === 'quick') {
+        if (type !== 'tv') return 0;
+        const isLight = hasGenre([35, 16, 10751, 10762, 10767]);
+        return 1 + Number(isLight) * 2 + Number(hasRuntime && runtime <= 35);
     }
+    if (timeSlot === 'movie') {
+        if (type !== 'movie' || (hasRuntime && runtime > 145)) return 0;
+        return hasRuntime && runtime >= 85 ? 2 : 1;
+    }
+    if (timeSlot === 'binge') {
+        if (type === 'movie') return hasRuntime && runtime < 135 ? 0 : (hasRuntime ? 2 : 1);
+        const isBingeSeries = hasGenre(TONIGHT_BINGE_TV_GENRES) ||
+            ['Thriller', 'Sci-Fi', 'Action'].includes(item.genre);
+        return type === 'tv' && isBingeSeries ? 2 : 0;
+    }
+    return 1;
+}
+
+function filterTonightCandidates(candidates, timeSlot, isFamilySafe) {
+    return candidates
+        .map(item => ({ item, score: scoreTonightSituation(item, timeSlot, isFamilySafe) }))
+        .filter(entry => entry.score > 0)
+        .sort((a, b) => b.score - a.score || (b.item.popularity || 0) - (a.item.popularity || 0))
+        .map(entry => entry.item);
 }
 
 function getTonightCache() {
@@ -851,7 +875,13 @@ function getTonightCache() {
     if (tonightHomeCache?.key !== key) {
         let data;
         try { data = JSON.parse(localStorage.getItem(key)); } catch (error) { /* Storage may be unavailable. */ }
-        tonightHomeCache = { key, data: { ...(data || {}), trending: data?.trending || {} }, pending: new Set(), failed: new Set() };
+        tonightHomeCache = {
+            key,
+            data: { situations: data?.situations || {}, taste: data?.taste, ai: data?.ai },
+            pending: new Set(),
+            failed: new Set(),
+            attemptedFallbacks: new Set()
+        };
         tonightHeroIndex = 0;
     }
     return tonightHomeCache;
@@ -861,8 +891,9 @@ function getTonightCachePicks(entry) {
     return entry && Date.now() - entry.time < TONIGHT_CACHE_TTL ? entry.picks || [] : [];
 }
 
-function getTonightTrendingKey() {
-    return `${tonightSituation}:${useTonightMyOtts() ? getUserSubscriptions().slice().sort().join('|') : ''}`;
+function getTonightSituationKey() {
+    const myOtts = useTonightMyOtts();
+    return JSON.stringify([tonightTimeSlot, tonightFamilySafe, myOtts, myOtts ? getUserSubscriptions().slice().sort() : []]);
 }
 
 function getTonightPreferenceKey() {
@@ -878,15 +909,9 @@ function getTonightReadyPicks() {
     const subscriptions = getUserSubscriptions();
     return currentWatchlistItems.filter(item => !isItemWatchedForCurrentUser(item)).flatMap(item => {
         const key = getTonightTitleKey(item);
-        const metadata = tonightSavedMetadata.get(key);
         const availability = tonightSavedAvailability.get(`${region}:${key}`);
-        const local = {
-            ...item,
-            ...(metadata?.genreIds?.length ? { genreIds: metadata.genreIds } : {}),
-            runtime: metadata?.runtime || item.runtime,
-            ...(availability || {})
-        };
-        const score = scoreTonightSituation(local, tonightSituation);
+        const local = { ...item, ...availability };
+        const score = scoreTonightSituation(local, tonightTimeSlot, tonightFamilySafe);
         if (!score) return [];
         const inRegion = getItemPlatformRegion(local) === region;
         const streamable = inRegion && isCandidateStreamableForUser({
@@ -903,10 +928,7 @@ function getTonightReadyPicks() {
 }
 
 function getTonightFreshPicks(cache) {
-    const trendingKey = getTonightTrendingKey();
-    const allKey = trendingKey.replace(/^[^:]+:/, 'all:');
-    const trend = [...getTonightCachePicks(cache.data.trending[trendingKey])];
-    if (trendingKey !== allKey) trend.push(...getTonightCachePicks(cache.data.trending[allKey]));
+    const trend = getTonightCachePicks(cache.data.situations[getTonightSituationKey()]);
     const taste = getTonightCachePicks(cache.data.taste);
     const ai = getTonightCachePicks(cache.data.ai);
     const hasTaste = currentWatchlistItems.length > 0 || userProfile.tasteSeedMovies.length > 0 ||
@@ -914,13 +936,11 @@ function getTonightFreshPicks(cache) {
     const picks = [];
     const seen = new Set();
     const dismissed = new Set(userProfile.dismissedIds);
+    const region = getActiveRegion();
     const subscriptions = useTonightMyOtts() ? getUserSubscriptions() : [];
-    const lists = hasTaste ? [ai, trend, taste] : [trend];
-    const ranked = lists.map(items => items.map(item => {
-        const runtime = tonightSavedMetadata.get(getTonightTitleKey(item))?.runtime;
-        return runtime ? { ...item, runtime } : item;
-    }).filter(item => scoreTonightSituation(item, tonightSituation) && isCandidateStreamableForUser(item, subscriptions))
-        .sort((a, b) => scoreTonightSituation(b, tonightSituation) - scoreTonightSituation(a, tonightSituation)));
+    const lists = hasTaste ? [trend, ai, taste] : [trend];
+    const ranked = lists.map(items => filterTonightCandidates(items, tonightTimeSlot, tonightFamilySafe)
+        .filter(item => item.platformRegion === region && isCandidateStreamableForUser(item, subscriptions)));
     for (let index = 0; index < Math.max(...ranked.map(items => items.length)); index += 1) {
         for (const items of ranked) {
             const item = items[index];
@@ -929,10 +949,11 @@ function getTonightFreshPicks(cache) {
             if (seen.has(key)) continue;
             seen.add(key);
             picks.push({ item });
-            if (picks.length === 16) return picks;
         }
     }
-    return picks;
+    picks.sort((a, b) => scoreTonightSituation(b.item, tonightTimeSlot, tonightFamilySafe) -
+        scoreTonightSituation(a.item, tonightTimeSlot, tonightFamilySafe));
+    return picks.slice(0, 6);
 }
 
 function createTonightPoster(item, className, open) {
@@ -1040,13 +1061,14 @@ function renderTonightHero(picks, loading) {
     });
 }
 
-function renderTonightHome() {
+function renderTonightHome(forceRefresh = false) {
     if (!currentUser || currentViewName !== 'tonight' || userProfileUid !== currentUser.uid) return;
     const cache = getTonightCache();
     document.getElementById('tonightGreeting').textContent = getTonightGreeting();
-    document.querySelectorAll('#tonightSituations [data-situation]').forEach(chip => {
-        chip.setAttribute('aria-pressed', String(chip.dataset.situation === tonightSituation));
+    document.querySelectorAll('#tonightSituations [data-time-slot]').forEach(chip => {
+        chip.setAttribute('aria-pressed', String(chip.dataset.timeSlot === tonightTimeSlot));
     });
+    document.getElementById('tonightFamilyToggle').setAttribute('aria-pressed', String(tonightFamilySafe));
     const ottToggle = document.getElementById('tonightMyOttsToggle');
     ottToggle.setAttribute('aria-pressed', String(useTonightMyOtts()));
     ottToggle.disabled = !getUserSubscriptions().length;
@@ -1054,6 +1076,7 @@ function renderTonightHome() {
 
     const ready = getTonightReadyPicks();
     const fresh = getTonightFreshPicks(cache);
+    loadTonightSituationPicks(cache, fresh.length, forceRefresh);
     const circle = getTonightCirclePicks().map(({ item, list, review, candidate }) => ({
         item: list.id === activeListId ? item : candidate,
         saved: list.id === activeListId,
@@ -1063,7 +1086,7 @@ function renderTonightHome() {
     const shelves = { Ready: ready.slice(0, 20), Circle: circle, Fresh: fresh };
     Object.entries(shelves).forEach(([id, entries]) => renderTonightRow(id, entries));
     const preferenceKey = getTonightPreferenceKey();
-    const loading = [`trending:${getTonightTrendingKey()}`, `taste:${preferenceKey}`, `ai:${preferenceKey}`]
+    const loading = [`situation:${getTonightSituationKey()}`, `taste:${preferenceKey}`, `ai:${preferenceKey}`]
         .some(key => cache.pending.has(key));
     renderTonightHero(ready.length ? ready.slice(0, 20) : fresh, loading);
     document.getElementById('tonightRefreshBtn').disabled = loading;
@@ -1089,35 +1112,69 @@ async function enrichTonightPool(items, region, subscriptions = []) {
     return checked.filter(item => isCandidateStreamableForUser(item, subscriptions));
 }
 
-async function loadTonightTrending(region, situation, subscriptions, page, isExcluded) {
+// Search regional catalog pages until enough verified titles survive the active filters.
+async function fetchTonightSituationFallback(timeSlot, isFamilySafe, { page = 1, isExcluded = () => false } = {}) {
+    const region = getActiveRegion();
+    const subscriptions = useTonightMyOtts() ? getUserSubscriptions() : [];
     const providerMap = subscriptions.length ? await fetchWatchProviderMap(region) : new Map();
     const providerIds = [...new Set(subscriptions.flatMap(name =>
         (providerMap.get(normalizePlatformName(name)) || '').split('|').filter(Boolean)
     ))].join('|');
-    const mediaTypes = situation === 'movie' ? ['movie'] : situation === 'quick' ? ['tv'] : ['movie', 'tv'];
-    const options = subscriptions.length ? [
-        ...(providerIds ? [{ providers: providerIds, monetization: 'flatrate' }] : []),
+    const broad = [{ monetization: 'flatrate|free|ads' }];
+    const preferred = providerIds ? [
+        { providers: providerIds, monetization: 'flatrate' },
         { monetization: 'free|ads' }
-    ] : [{ monetization: 'flatrate|free|ads' }];
-    const results = await Promise.allSettled(mediaTypes.flatMap(type => options.map(async ({ providers, monetization }) => {
-        const params = {
-            watch_region: region,
-            with_watch_monetization_types: monetization,
-            sort_by: 'popularity.desc',
-            'vote_count.gte': '5',
-            page: String(page)
-        };
-        if (providers) params.with_watch_providers = providers;
-        if (situation === 'quick') params.with_genres = '35|16|10751|10762';
-        if (situation === 'family') params.without_genres = '27,53,80,9648,10752,10768';
-        if (situation === 'binge' && type === 'tv') params.with_genres = '18|80|9648';
-        if (situation === 'binge' && type === 'movie') params['with_runtime.gte'] = '120';
-        const titles = await fetchTonightTitles(`/discover/${type}`, params, type);
-        return titles.map(item => situation === 'binge' && type === 'movie' ? { ...item, minimumRuntime: 120 } : item)
-            .filter(item => scoreTonightSituation(item, situation) && !isExcluded(item)).slice(0, options.length > 1 ? 6 : 12);
-    })));
-    if (results.every(result => result.status === 'rejected')) throw results[0].reason;
-    return enrichTonightPool(results.flatMap(result => result.status === 'fulfilled' ? result.value : []), region, subscriptions);
+    ] : broad;
+    const mediaTypes = timeSlot === 'movie' ? ['movie'] : timeSlot === 'quick' ? ['tv'] : ['movie', 'tv'];
+    const rounds = [
+        { page, options: preferred, preferLightSeries: timeSlot === 'quick' },
+        { page: timeSlot === 'quick' ? page : page + 1, options: preferred },
+        { page: providerIds ? page : page + 2, options: broad }
+    ];
+    const checked = new Set();
+    const picks = [];
+    let succeeded = false;
+    let lastError;
+
+    for (const round of rounds) {
+        const results = await Promise.allSettled(mediaTypes.flatMap(type => round.options.map(async option => {
+            const params = {
+                watch_region: region,
+                with_watch_monetization_types: option.monetization,
+                sort_by: 'popularity.desc',
+                page: String(round.page)
+            };
+            if (option.providers) params.with_watch_providers = option.providers;
+            if (isFamilySafe) params.without_genres = TONIGHT_FAMILY_EXCLUDED_GENRES.join(',');
+            if (round.preferLightSeries) params.with_genres = '35|16|10751|10762|10767';
+            if (timeSlot === 'binge' && type === 'tv') params.with_genres = TONIGHT_BINGE_TV_GENRES.join('|');
+            const titles = await fetchTonightTitles(`/discover/${type}`, params, type);
+            return filterTonightCandidates(titles, timeSlot, isFamilySafe);
+        })));
+        const batch = new Map();
+        for (const result of results) {
+            if (result.status === 'rejected') {
+                lastError = result.reason;
+                continue;
+            }
+            const available = result.value.filter(item => {
+                const key = getTonightTitleKey(item);
+                return item.poster && !checked.has(key) && !batch.has(key) && !isExcluded(item);
+            });
+            for (const item of available.slice(0, Math.ceil(16 / results.length))) batch.set(getTonightTitleKey(item), item);
+        }
+        if (results.every(result => result.status === 'rejected')) continue;
+        try {
+            picks.push(...await enrichTonightPool([...batch.values()], region, subscriptions));
+            batch.forEach((item, key) => checked.add(key));
+            succeeded = true;
+            if (picks.length >= 6) break;
+        } catch (error) {
+            lastError = error;
+        }
+    }
+    if (!succeeded) throw lastError;
+    return filterTonightCandidates(picks, timeSlot, isFamilySafe).slice(0, 12);
 }
 
 async function loadTonightTaste(region, seeds, preferences, isExcluded) {
@@ -1150,66 +1207,78 @@ function loadTonightCacheEntry(cache, key, read, write, request, force) {
     }).finally(() => {
         cache.pending.delete(key);
         if (tonightHomeCache === cache) {
-            loadTonightMissingMetadata();
             renderTonightHome();
         }
     });
 }
 
-function loadTonightMissingMetadata() {
-    if (currentViewName !== 'tonight' || !currentUser) return;
-    const cache = tonightHomeCache;
-    if (!cache) return;
+// Fill regional streaming details for saved titles with older metadata.
+function loadTonightSavedAvailability() {
+    if (currentViewName !== 'tonight' || !currentUser || !useTonightMyOtts()) return;
     const uid = currentUser.uid;
     const region = getActiveRegion();
-    const unwatched = currentWatchlistItems.filter(item => item.tmdbId && !isItemWatchedForCurrentUser(item));
-    const availability = useTonightMyOtts() ? unwatched.filter(item =>
-        (scoreTonightSituation(item, tonightSituation) || (tonightSituation === 'binge' && item.type === 'movie')) &&
+    const titles = currentWatchlistItems.filter(item => item.tmdbId && !isItemWatchedForCurrentUser(item) &&
+        scoreTonightSituation(item, tonightTimeSlot, tonightFamilySafe) &&
         getItemPlatformRegion(item) !== region && !tonightSavedAvailability.has(`${region}:${getTonightTitleKey(item)}`)
-    ).slice(0, 12) : [];
-    for (const item of availability) {
+    ).slice(0, 12);
+    for (const item of titles) {
         const key = `${region}:${getTonightTitleKey(item)}`;
         tonightSavedAvailability.set(key, null);
-        fetchCandidatePlatforms(item.type, item.tmdbId, region).then(value => {
+        fetchCandidatePlatforms(item.type, item.tmdbId, region).then(availability => {
             if (currentUser?.uid !== uid) return;
-            tonightSavedAvailability.set(key, value);
+            tonightSavedAvailability.set(key, availability);
             renderTonightHome();
         });
     }
-    if (tonightSituation !== 'binge') return;
-    const fresh = [...getTonightCachePicks(cache.data.ai), ...getTonightCachePicks(cache.data.taste)];
-    const movies = [...unwatched, ...fresh].filter(item => (item.type || item.mediaType) === 'movie' && !item.runtime)
-        .filter(item => !tonightSavedMetadata.has(getTonightTitleKey(item))).slice(0, 12);
-    for (const item of movies) {
-        const key = getTonightTitleKey(item);
-        if (tonightSavedMetadata.has(key)) continue;
-        tonightSavedMetadata.set(key, null);
-        fetchTMDBTitleById('movie', item.tmdbId || item.id).then(value => {
-            if (currentUser?.uid !== uid) return;
-            tonightSavedMetadata.set(key, value);
-            renderTonightHome();
-        }).catch(() => { /* Keep the existing metadata when TMDB is unavailable. */ });
-    }
+}
+
+function loadTonightSituationPicks(cache, visibleCount, force) {
+    const key = getTonightSituationKey();
+    const requestKey = `situation:${key}`;
+    const entry = cache.data.situations[key];
+    const cachedPicks = getTonightCachePicks(entry);
+    const hasCurrentEntry = entry && Date.now() - entry.time < TONIGHT_CACHE_TTL;
+    if (visibleCount >= 4) cache.attemptedFallbacks.delete(key);
+    const needsFallback = visibleCount < 4 && !cache.attemptedFallbacks.has(key);
+    if (cache.pending.has(requestKey) || (!force && !needsFallback && (hasCurrentEntry || cache.failed.has(requestKey)))) return;
+
+    cache.attemptedFallbacks.add(key);
+    const timeSlot = tonightTimeSlot;
+    const isFamilySafe = tonightFamilySafe;
+    const uid = currentUser.uid;
+    const listId = activeListId;
+    const library = currentWatchlistItems;
+    const dismissed = new Set(userProfile.dismissedIds);
+    const cachedKeys = new Set(cachedPicks.map(getTonightTitleKey));
+    const isExcluded = item => {
+        const activeLibrary = currentUser?.uid === uid && activeListId === listId ? currentWatchlistItems : library;
+        return dismissed.has(String(item.id)) || isAlreadyInWatchlist(item, activeLibrary) ||
+            (!force && cachedKeys.has(getTonightTitleKey(item)));
+    };
+    const page = hasCurrentEntry ? entry.page + 1 : 1;
+    loadTonightCacheEntry(cache, requestKey, () => entry, result => {
+        const keepCached = cachedPicks.length > 0 && (!force || result.picks.length < 4);
+        const picks = keepCached ? [...result.picks, ...cachedPicks] : result.picks;
+        const unique = new Map(picks.map(item => [getTonightTitleKey(item), item]));
+        cache.data.situations[key] = {
+            page,
+            time: keepCached ? entry.time : result.time,
+            picks: [...unique.values()].slice(0, 18)
+        };
+        for (const [oldKey, oldEntry] of Object.entries(cache.data.situations)) {
+            if (Date.now() - oldEntry.time >= TONIGHT_CACHE_TTL) delete cache.data.situations[oldKey];
+        }
+    }, () => fetchTonightSituationFallback(timeSlot, isFamilySafe, { page, isExcluded }), true);
 }
 
 function updateTonightHome(force = false) {
     if (!currentUser || currentViewName !== 'tonight' || userProfileUid !== currentUser.uid) return;
     const cache = getTonightCache();
     const region = getActiveRegion();
-    const situation = tonightSituation;
-    const key = getTonightTrendingKey();
-    const subscriptions = useTonightMyOtts() ? getUserSubscriptions() : [];
     const library = currentWatchlistItems;
     const dismissed = new Set(userProfile.dismissedIds);
     const isExcluded = item => dismissed.has(String(item.id)) || isAlreadyInWatchlist(item, library);
-    const page = force && cache.data.trending[key]?.page === 1 ? 2 : 1;
     syncTonightListListeners();
-    loadTonightCacheEntry(cache, `trending:${key}`, () => cache.data.trending[key], entry => {
-        cache.data.trending[key] = { ...entry, page };
-        Object.entries(cache.data.trending).forEach(([oldKey, oldEntry]) => {
-            if (Date.now() - oldEntry.time >= TONIGHT_CACHE_TTL) delete cache.data.trending[oldKey];
-        });
-    }, () => loadTonightTrending(region, situation, subscriptions, page, isExcluded), force);
 
     const preferences = { genres: userProfile.genres, languages: userProfile.languages };
     const recent = currentWatchlistItems.slice().sort((a, b) => Number(b.watchedAt || b.addedAt || 0) - Number(a.watchedAt || a.addedAt || 0));
@@ -1233,6 +1302,6 @@ function updateTonightHome(force = false) {
             return enrichTonightPool(picks.filter(item => !isExcluded(item)), region);
         });
     }
-    loadTonightMissingMetadata();
-    renderTonightHome();
+    loadTonightSavedAvailability();
+    renderTonightHome(force);
 }

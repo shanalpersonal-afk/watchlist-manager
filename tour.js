@@ -163,6 +163,7 @@ async function endWatchlistTour(markCompleted = true, wasSkipped = false) {
 }
 
 const APP_UPDATES = [
+    { version: 'v2.24.1', date: '2026-12-02', title: 'More fresh picks on Tonight', items: ['Choose a time slot and combine it with Family Safe or My OTTs.', 'Tonight searches more of your regional streaming catalog when fresh picks run low.'] },
     { version: 'v2.24.0', date: '2026-12-02', title: 'Tonight', items: ['Open Tonight for a pick from your list or a fresh recommendation.', 'Match picks to your plans and streaming subscriptions.', 'See recent four- and five-star recommendations from friends across your shared lists.'] },
     { version: 'v2.23.0', date: '2026-12-02', title: '4-Friend Watch Circle', items: ['Mark who watched a shared title and leave an optional star rating and one-line verdict.', 'See recent friend activity and read Friends’ Takes in title previews.', 'The Library uses an offline cache, streaming lookups are cached, and posters load as you scroll.'] },
     { version: 'v2.22.1', date: '2026-12-02', title: 'Mobile navigation and layouts', items: ['Mobile inputs stay at 16px to prevent Safari zoom.', 'The sticky header, bottom navigation, and modal actions respect screen safe areas.', 'Profile preferences use wrapping chips, and Discover has a scrollable mode row and cleaner posters.'] },
@@ -183,7 +184,7 @@ const APP_UPDATES = [
 ];
 
 const WATCHLIST_TOUR_STEPS = [
-    { selector: '#tonightView', title: 'What to Watch Tonight', description: 'Choose a situation or filter to your streaming subscriptions, then tap a poster to see more.' },
+    { selector: '#tonightView', title: 'What to Watch Tonight', description: 'Choose a time slot, then turn on Family Safe or My OTTs as needed. Tap a poster to see more.' },
     { selector: '#activeListSelect', title: 'Your Lists', description: 'Switch between your private list and shared watchlists.' },
     { selector: '#toggleFilterDrawerBtn', title: 'Library Filters', description: 'Find titles by platform, type, genre, or language.' },
     { selector: '#candidateSearchInput', title: 'Find a Title', description: 'Search for a movie or show, then add it to your list.' },

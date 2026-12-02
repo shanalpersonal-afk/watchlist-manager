@@ -1,6 +1,14 @@
 # Project Context: Watchlist Studio
 
-**Current version and status.** v2.24.0 is implemented in the browser and Cloudflare Worker source. Live GitHub Pages, Firestore, Worker, and first-render timing verification are pending.
+**Current version and status.** v2.24.1 is implemented in the browser source. Live GitHub Pages verification of the controls and regional results is pending.
+
+### v2.24.1 Tonight controls and Fresh Picks
+
+- Tonight uses two rows that fit a 375 px phone. A four-column Time selector offers All, 30m, ~2h, and 2h+. Family Safe and My OTTs are independent toggles that work with every time slot.
+- Fresh picks use media type and genre, applying movie runtime limits when TMDB supplies a runtime. Family Safe filters out Horror, Crime, Thriller, and War. When fewer than four picks qualify, Tonight searches additional matching TMDB Discover pages in the active region, checks streaming availability, and displays up to six eligible cards.
+- The 24-hour regional cache keys batches by time slot, Family Safe, and the active OTT filter. Hero Spotlight and Ready From Your List use the selected controls. Loved by Your Circle continues to show recent friend reviews.
+- `discover.js` adds `filterTonightCandidates()`, `fetchTonightSituationFallback()`, `getTonightSituationKey()`, and `loadTonightSituationPicks()`. It updates `initTonightHome()`, `resetTonightHome()`, `scoreTonightSituation()`, `getTonightCache()`, `getTonightReadyPicks()`, `getTonightFreshPicks()`, `renderTonightHome()`, `mapTrendingResult()`, `loadTonightCacheEntry()`, and `updateTonightHome()`. `loadTonightSavedAvailability()` handles saved titles missing streaming data for the active region. `tour.js` updates the release notes and the Tonight tour step.
+- **Next roadmap item.** 📷 Photo / Screenshot-to-Watchlist (“Shazam for TV & Reels”). Identify a title from a photo or screenshot and show a preview for confirmation before adding.
 
 ### v2.24.0 ✨ Tonight
 

@@ -7,7 +7,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Watchlist">
-    <title>Watchlist Studio v2.24.0</title>
+    <title>Watchlist Studio v2.24.1</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
@@ -117,13 +117,17 @@
         <section id="tonightView" aria-labelledby="tonightGreeting" class="space-y-5">
             <div class="space-y-3">
                 <h1 id="tonightGreeting" class="text-2xl font-bold">🍿 What to Watch</h1>
-                <div id="tonightSituations" class="flex gap-2 overflow-x-auto no-scrollbar whitespace-nowrap py-1" aria-label="Viewing situation">
-                    <button type="button" data-situation="all" aria-pressed="true" class="min-h-11 shrink-0 rounded-full border border-slate-300 px-3 text-sm font-semibold aria-pressed:border-sky-500 aria-pressed:bg-sky-500/15 dark:border-slate-700">✨ All</button>
-                    <button type="button" data-situation="quick" aria-pressed="false" class="min-h-11 shrink-0 rounded-full border border-slate-300 px-3 text-sm font-semibold aria-pressed:border-sky-500 aria-pressed:bg-sky-500/15 dark:border-slate-700">🍜 30m Meal</button>
-                    <button type="button" data-situation="movie" aria-pressed="false" class="min-h-11 shrink-0 rounded-full border border-slate-300 px-3 text-sm font-semibold aria-pressed:border-sky-500 aria-pressed:bg-sky-500/15 dark:border-slate-700">🎬 ~2h Movie</button>
-                    <button type="button" data-situation="binge" aria-pressed="false" class="min-h-11 shrink-0 rounded-full border border-slate-300 px-3 text-sm font-semibold aria-pressed:border-sky-500 aria-pressed:bg-sky-500/15 dark:border-slate-700">🔥 2h+ Binge</button>
-                    <button type="button" data-situation="family" aria-pressed="false" class="min-h-11 shrink-0 rounded-full border border-slate-300 px-3 text-sm font-semibold aria-pressed:border-sky-500 aria-pressed:bg-sky-500/15 dark:border-slate-700">👨‍👩‍👧 Family</button>
-                    <button id="tonightMyOttsToggle" type="button" aria-pressed="false" class="min-h-11 shrink-0 rounded-full border border-slate-300 px-3 text-sm font-semibold aria-pressed:border-sky-500 aria-pressed:bg-sky-500/15 dark:border-slate-700">✓ My OTTs</button>
+                <div id="tonightSituations" class="space-y-2">
+                    <div class="grid grid-cols-4 gap-1.5" role="group" aria-label="Time available">
+                        <button type="button" data-time-slot="all" aria-pressed="true" class="min-h-11 min-w-0 rounded-full border border-slate-300 px-1 text-sm font-semibold aria-pressed:border-sky-500 aria-pressed:bg-sky-500/15 dark:border-slate-700">✨ All</button>
+                        <button type="button" data-time-slot="quick" aria-pressed="false" class="min-h-11 min-w-0 rounded-full border border-slate-300 px-1 text-sm font-semibold aria-pressed:border-sky-500 aria-pressed:bg-sky-500/15 dark:border-slate-700">🍜 30m</button>
+                        <button type="button" data-time-slot="movie" aria-pressed="false" class="min-h-11 min-w-0 rounded-full border border-slate-300 px-1 text-sm font-semibold aria-pressed:border-sky-500 aria-pressed:bg-sky-500/15 dark:border-slate-700">🎬 ~2h</button>
+                        <button type="button" data-time-slot="binge" aria-pressed="false" class="min-h-11 min-w-0 rounded-full border border-slate-300 px-1 text-sm font-semibold aria-pressed:border-sky-500 aria-pressed:bg-sky-500/15 dark:border-slate-700">🔥 2h+</button>
+                    </div>
+                    <div class="flex gap-2" role="group" aria-label="Viewing preferences">
+                        <button id="tonightFamilyToggle" type="button" aria-pressed="false" class="min-h-11 min-w-0 rounded-full border border-slate-300 px-3 text-sm font-semibold aria-pressed:border-sky-500 aria-pressed:bg-sky-500/15 dark:border-slate-700">👨‍👩‍👧 Family Safe</button>
+                        <button id="tonightMyOttsToggle" type="button" aria-pressed="false" class="min-h-11 min-w-0 rounded-full border border-slate-300 px-3 text-sm font-semibold aria-pressed:border-sky-500 aria-pressed:bg-sky-500/15 dark:border-slate-700 disabled:opacity-50">✓ My OTTs</button>
+                    </div>
                 </div>
             </div>
             <section aria-labelledby="tonightHeroHeading">
@@ -334,7 +338,7 @@
 
         <footer class="mt-8 border-t border-slate-200 dark:border-slate-800 pt-3 text-center text-[10px] text-slate-400 dark:text-slate-500">
             <p>Streaming availability powered by TMDB &amp; JustWatch.</p>
-            <p class="mt-1">v2.24.0</p>
+            <p class="mt-1">v2.24.1</p>
             <details class="mx-auto mt-2 max-w-md text-left text-xs text-slate-500 dark:text-slate-400">
                 <summary class="cursor-pointer text-center">📱 How to Install as App</summary>
                 <ul class="mt-2 space-y-1">
