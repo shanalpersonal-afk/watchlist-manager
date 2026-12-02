@@ -1,6 +1,12 @@
 # Project Context: Watchlist Studio
 
-**Current version and status.** PlayNext v2.25.5 is implemented in the browser source. Live GitHub Pages verification and confirmation of deployed Firestore rules are pending.
+**Current version and status.** PlayNext v2.25.6 is implemented in the browser source. Live GitHub Pages verification and confirmation of deployed Firestore rules are pending.
+
+### v2.25.6 Filter Loved by Your Circle to 4–5 stars
+
+- `isFourPlusStarPick()` in `discover.js` checks the numeric rating. `getTonightCirclePicks()` applies it to incoming `friendPicks` and Shared List reviews before ranking and deduplication. `buildTonightHeroPool()` applies the same check to Circle picks before assigning the Hero Spotlight source.
+- `buildCompressedTastePayload()` excludes titles the current user rated 1–3 stars from `lovedTitles`, including watched titles and matching Taste Wizard seeds.
+- **Next steps.** Pause feature work and gather real tester analytics on PlayNext, then build 📷 Photo / Screenshot-to-Watchlist.
 
 ### v2.25.5 Mark Taste Wizard picks as private watched titles
 

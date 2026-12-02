@@ -124,14 +124,28 @@ async function loadAIPicksRecommendations(forceRefresh = false) {
     }
 }
 
+function isFourPlusStarPick(stars) {
+    const rating = Number(stars);
+    return rating >= 4 && rating <= 5;
+}
+
 function buildCompressedTastePayload(items = currentWatchlistItems, moodPrompt = '') {
-    const signal = item => item.reviews?.[currentUser?.uid];
+    const signal = item => item.reviews?.[currentUser?.uid] || item.watchVerdict;
+    const getUserStars = item => Number(signal(item)?.stars) || Number(item.userRating) || 0;
+    const normalizeTitle = value => String(value || '').trim().slice(0, 160);
+    const titleKey = title => normalizeTitle(title).toLocaleLowerCase();
     const recent = item => Number(signal(item)?.watchedAt || item.watchedAt || item.addedAt) || 0;
     const ordered = items.slice().sort((a, b) => recent(b) - recent(a));
-    const liked = ordered.filter(item => Number(signal(item)?.stars || item.userRating) >= 4);
+    const lowRatedTitles = new Set(ordered.filter(item => {
+        const stars = getUserStars(item);
+        return stars > 0 && stars < 4;
+    }).map(item => titleKey(item.title)));
+    // A low rating rules out the title even if it was also a Taste Wizard seed.
+    const canUseAsLovedTitle = item => !lowRatedTitles.has(titleKey(item.title));
+    const liked = ordered.filter(item => isFourPlusStarPick(getUserStars(item)) && canUseAsLovedTitle(item));
     const likedItems = new Set(liked);
-    const watched = ordered.filter(isItemWatchedForCurrentUser);
-    const seeds = userProfile.tasteSeedMovies || [];
+    const watched = ordered.filter(item => isItemWatchedForCurrentUser(item) && canUseAsLovedTitle(item));
+    const seeds = (userProfile.tasteSeedMovies || []).filter(canUseAsLovedTitle);
     const anchors = [];
     for (let index = 0; index < 12 && (seeds[index] || watched[index]); index += 1) {
         if (watched[index]) anchors.push(watched[index]);
@@ -140,7 +154,7 @@ function buildCompressedTastePayload(items = currentWatchlistItems, moodPrompt =
     const titles = (values, max) => {
         const unique = new Map();
         for (const value of values) {
-            const title = String(value || '').trim().slice(0, 160);
+            const title = normalizeTitle(value);
             const key = title.toLocaleLowerCase();
             if (title && !unique.has(key)) unique.set(key, title);
             if (unique.size >= max) break;
@@ -1082,7 +1096,11 @@ function scoreHeroCandidates(candidates, source) {
 
 function buildTonightHeroPool(circleItems, readyItems, freshItems, { previousSource = '', reserveCircle = true, preferFresh = false } = {}) {
     const assigned = new Set();
-    const sources = { circle: circleItems, watchlist: readyItems, fresh: freshItems };
+    const sources = {
+        circle: circleItems.filter(pick => isFourPlusStarPick(pick.review?.stars)),
+        watchlist: readyItems,
+        fresh: freshItems
+    };
     const buckets = Object.fromEntries(Object.entries(sources).map(([source, candidates]) => [
         source, scoreHeroCandidates(candidates, source).filter(({ item }) => {
             const keys = getHeroTitleKeys(item);

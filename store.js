@@ -1011,11 +1011,12 @@ function getTonightCirclePicks() {
         }, item.type);
         if (dismissed.has(String(candidate.id))) return [];
         const review = getFriendReviews(item, list)
-            .filter(review => review.stars >= 4 && review.stars <= 5 && review.watchedAt >= cutoff)
+            .filter(review => isFourPlusStarPick(review.stars) && review.watchedAt >= cutoff)
             .sort((a, b) => b.watchedAt - a.watchedAt)[0];
         return review ? [{ item, list, review, candidate, createdAt: review.watchedAt }] : [];
     });
     const friendPicks = incomingFriendPicks.flatMap(pick => {
+        if (!isFourPlusStarPick(pick.stars)) return [];
         if (!acceptedFriendUids.has(pick.fromUid) || !['movie', 'tv'].includes(pick.mediaType) || !Number.isFinite(pick.createdAt)) return [];
         const candidate = normalizeTonightCandidate({
             tmdbId: pick.tmdbId,

@@ -151,6 +151,7 @@ async function endWatchlistTour(markCompleted = true, wasSkipped = false) {
 }
 
 const APP_UPDATES = [
+    { version: 'v2.25.6', date: '2026-12-03', title: 'Circle picks require 4–5 stars', items: ['Loved by Your Circle and the Tonight spotlight now feature friend picks and Shared List reviews rated 4–5 stars.', 'Your 1–3-star ratings keep those titles out of the favorites used for AI picks.'] },
     { version: 'v2.25.5', date: '2026-12-03', title: 'Taste Wizard picks go to Watched', items: ['New Taste Wizard picks are saved privately in your personal Library under Watched.', 'Tonight and Discover skip your Taste Wizard picks.'] },
     { version: 'v2.25.4', date: '2026-12-03', title: 'All Friends picks reach new friends', items: ['New friends automatically receive recent picks you shared with All Friends.', 'Picks shared with specific friends stay with their original recipients.'] },
     { version: 'v2.25.2', date: '2026-12-03', title: 'Watched and shared in fewer taps', items: ['Mark any Tonight Spotlight pick watched, including titles you haven’t saved.', 'Add accepted friends to a Shared List without sending an invite code.'] },
