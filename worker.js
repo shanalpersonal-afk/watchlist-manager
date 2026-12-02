@@ -120,7 +120,16 @@ async function handleAiRecommendations(request, env, origin) {
     const countryName = Object.prototype.hasOwnProperty.call(AI_STREAMING_COUNTRIES, region)
         ? AI_STREAMING_COUNTRIES[region]
         : AI_STREAMING_COUNTRIES.IN;
-    const prompt = buildAiRecommendationPrompt({ lovedTitles, savedToWatch, dismissedTitles, languages, genres, subscriptions, excludeTitles, moodPrompt, countryName });
+    const limit = (values, count) => (Array.isArray(values) ? values : [])
+        .filter(value => typeof value === 'string' && value.trim())
+        .slice(0, count).map(value => value.trim().slice(0, 160));
+    const exclusions = [...new Set([...limit(excludeTitles, 60), ...limit(dismissedTitles, 20)])];
+    const prompt = buildAiRecommendationPrompt({
+        lovedTitles: limit(lovedTitles, 12), savedToWatch: limit(savedToWatch, 12),
+        dismissedTitles: limit(dismissedTitles, 20), languages: limit(languages, 4),
+        genres: limit(genres, 4), subscriptions: limit(subscriptions, 20),
+        excludeTitles: exclusions, moodPrompt, countryName
+    });
 
     try {
         const upstreamResponse = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent', {
@@ -140,12 +149,12 @@ async function handleAiRecommendations(request, env, origin) {
         const upstreamData = await upstreamResponse.json();
         const responseText = upstreamData.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim() || '';
         const parsed = parseAiRecommendationJson(responseText);
-        const exclusions = new Set((Array.isArray(excludeTitles) ? excludeTitles : []).map(normalizeTitleForExclude));
+        const excludedTitles = new Set(exclusions.map(normalizeTitleForExclude));
         const recommendations = parsed
             .filter(item => item && typeof item.title === 'string' && item.title.trim())
-            .filter(item => !exclusions.has(normalizeTitleForExclude(item.title)))
+            .filter(item => !excludedTitles.has(normalizeTitleForExclude(item.title)))
             .filter(item => item.mediaType === 'movie' || item.mediaType === 'tv')
-            .slice(0, 12)
+            .slice(0, 10)
             .map(item => ({
                 title: item.title.trim(),
                 year: String(item.year || ''),
@@ -162,16 +171,16 @@ async function handleAiRecommendations(request, env, origin) {
 // Build the three-bucket Gemini prompt and enforce the requested recommendation mix.
 function buildAiRecommendationPrompt({ lovedTitles, savedToWatch, dismissedTitles, languages, genres, subscriptions, excludeTitles, moodPrompt, countryName }) {
     return [
-        `Act as a streaming curator for a viewer in ${countryName}. Return exactly 12 specific movie or TV recommendations.`,
+        `Act as a streaming curator for a viewer in ${countryName}. Return 8–10 specific movie or TV recommendations.`,
         `Use the streaming catalog and release context for ${countryName}. Prefer titles available there and avoid claiming a service carries a title when availability is uncertain.`,
-        'Split the 12 into 4 direct vibe matches, 4 recent OTT releases from 2022–2026, and 4 hidden gems or cross-language picks.',
+        'Mix direct taste matches, recent OTT releases, and hidden gems or cross-language picks.',
         'Balance the recommendations evenly across every chosen language. Prefer the listed subscriptions when possible.',
-        'Treat lovedTitles as the strongest positive signals. Each direct vibe match reason must reference one loved title by name.',
+        'Treat lovedTitles as the strongest positive signals. When loved titles are provided, direct taste matches should reference one by name.',
         'Treat savedToWatch as titles the user plans to watch; use them as context without recommending them again.',
         'Treat dismissedTitles as negative signals and avoid similar tone, style, or storytelling.',
         'Avoid obvious IMDb Top-10 clichés (Inception, Dark, Parasite, Breaking Bad, 3 Idiots) unless essential to the taste match.',
         'Never repeat any excludeTitles, including alternate spellings or translations.',
-        'Each reason must be a concise 10-word pitch; for direct vibe matches reference a loved title.',
+        'Each reason must be a concise 10-word pitch; reference a loved title when relevant.',
         'Return only a strict JSON array. Every object must have exactly: { "title": "...", "year": "YYYY", "mediaType": "movie" | "tv", "language": "...", "reason": "..." }. No markdown.',
         `Loved titles: ${JSON.stringify(Array.isArray(lovedTitles) ? lovedTitles : [])}`,
         `Saved to watch: ${JSON.stringify(Array.isArray(savedToWatch) ? savedToWatch : [])}`,

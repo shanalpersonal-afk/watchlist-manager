@@ -64,10 +64,10 @@ function showWatchlistTourStep() {
     tourTarget = document.querySelector(step.selector);
     if (!tourTarget) return advanceWatchlistTour();
 
-    const targetView = tourTarget.closest('#libraryView, #addView');
+    const targetView = tourTarget.closest('#tonightView, #libraryView, #addView');
     if (tourTarget.id === 'navLibraryBtn') switchView('library');
     else if (tourTarget.id === 'navAddBtn') switchView('add');
-    else if (targetView) switchView(targetView.id === 'addView' ? 'add' : 'library');
+    else if (targetView) switchView(targetView.id.replace('View', ''));
 
     tourOriginalStyles = {
         outline: tourTarget.style.outline,
@@ -94,7 +94,8 @@ function showWatchlistTourStep() {
     nextButton.textContent = activeTourStep === WATCHLIST_TOUR_STEPS.length - 1 ? 'Finish' : 'Next';
     tooltip.classList.remove('hidden');
 
-    tourTarget.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+    const scrollTarget = tourTarget.id === 'tonightView' ? tourTarget.firstElementChild : tourTarget;
+    scrollTarget.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
     window.setTimeout(positionTourTooltip, 350);
 }
 
@@ -103,7 +104,8 @@ function positionTourTooltip() {
     const tooltip = document.getElementById('tourTooltip');
     if (!tooltip || tooltip.classList.contains('hidden')) return;
 
-    const targetRect = tourTarget.getBoundingClientRect();
+    const anchor = tourTarget.id === 'tonightView' ? tourTarget.firstElementChild : tourTarget;
+    const targetRect = anchor.getBoundingClientRect();
     const tooltipRect = tooltip.getBoundingClientRect();
     const margin = 12;
     const left = Math.max(margin, Math.min(targetRect.left, window.innerWidth - tooltipRect.width - margin));
@@ -161,6 +163,7 @@ async function endWatchlistTour(markCompleted = true, wasSkipped = false) {
 }
 
 const APP_UPDATES = [
+    { version: 'v2.24.0', date: '2026-12-02', title: 'Tonight', items: ['Open Tonight for a pick from your list or a fresh recommendation.', 'Match picks to your plans and streaming subscriptions.', 'See recent four- and five-star recommendations from friends across your shared lists.'] },
     { version: 'v2.23.0', date: '2026-12-02', title: '4-Friend Watch Circle', items: ['Mark who watched a shared title and leave an optional star rating and one-line verdict.', 'See recent friend activity and read Friends’ Takes in title previews.', 'The Library uses an offline cache, streaming lookups are cached, and posters load as you scroll.'] },
     { version: 'v2.22.1', date: '2026-12-02', title: 'Mobile navigation and layouts', items: ['Mobile inputs stay at 16px to prevent Safari zoom.', 'The sticky header, bottom navigation, and modal actions respect screen safe areas.', 'Profile preferences use wrapping chips, and Discover has a scrollable mode row and cleaner posters.'] },
     { version: 'v2.22.0', date: '2026-12-02', title: 'Streaming in four countries', items: ['Choose India, the United States, Canada, or Germany in Profile & Preferences.', 'Subscription options, Discover, Pick Tonight, and AI Picks use your selected country.', 'Use Refresh Metadata on a saved title to update its streaming badges for your country.'] },
@@ -180,6 +183,7 @@ const APP_UPDATES = [
 ];
 
 const WATCHLIST_TOUR_STEPS = [
+    { selector: '#tonightView', title: 'What to Watch Tonight', description: 'Choose a situation or filter to your streaming subscriptions, then tap a poster to see more.' },
     { selector: '#activeListSelect', title: 'Your Lists', description: 'Switch between your private list and shared watchlists.' },
     { selector: '#toggleFilterDrawerBtn', title: 'Library Filters', description: 'Find titles by platform, type, genre, or language.' },
     { selector: '#candidateSearchInput', title: 'Find a Title', description: 'Search for a movie or show, then add it to your list.' },

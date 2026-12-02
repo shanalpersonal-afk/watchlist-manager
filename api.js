@@ -182,6 +182,7 @@ async function searchTMDBCandidates(query) {
             const genreId = result.genre_ids?.[0];
             return {
                 id: result.id,
+                genreIds: result.genre_ids || [],
                 mediaType: result.media_type,
                 title: result.title || result.name,
                 year: (result.release_date || result.first_air_date || '').split('-')[0] || 'N/A',
@@ -250,6 +251,8 @@ function mapTMDBTitle(result, mediaType) {
     const languageCode = result.original_language;
     return {
         id: result.id,
+        genreIds: result.genres?.map(genre => genre.id) || result.genre_ids || [],
+        runtime: result.runtime || result.episode_run_time?.[0] || null,
         mediaType,
         title: result.title || result.name || 'Untitled',
         year: (result.release_date || result.first_air_date || '').split('-')[0] || 'N/A',

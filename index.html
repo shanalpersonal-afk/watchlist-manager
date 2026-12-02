@@ -7,7 +7,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Watchlist">
-    <title>Watchlist Studio v2.23.0</title>
+    <title>Watchlist Studio v2.24.0</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
@@ -88,6 +88,7 @@
         <header class="sticky top-0 z-30 mb-4 flex h-[calc(3.5rem+env(safe-area-inset-top))] items-center justify-between border-b border-slate-200 bg-slate-100/85 pt-[env(safe-area-inset-top)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/85">
             <h1 class="text-lg font-bold tracking-tight text-slate-900 dark:text-white">🍿 Watchlist</h1>
             <nav class="absolute left-1/2 hidden -translate-x-1/2 items-center gap-1 md:flex" aria-label="Main navigation">
+                <button id="navTonightBtn" type="button" onclick="switchView('tonight')" class="rounded-lg px-3 py-2 text-sm font-semibold transition-colors">✨ Tonight</button>
                 <button id="navLibraryBtn" type="button" onclick="switchView('library')" class="rounded-lg px-3 py-2 text-sm font-semibold transition-colors">My Library</button>
                 <button id="navAddBtn" type="button" onclick="switchView('add')" class="rounded-lg px-3 py-2 text-sm font-semibold transition-colors">Add Titles</button>
             </nav>
@@ -113,7 +114,41 @@
             </div>
         </div>
 
-        <section id="libraryView" class="space-y-4">
+        <section id="tonightView" aria-labelledby="tonightGreeting" class="space-y-5">
+            <div class="space-y-3">
+                <h1 id="tonightGreeting" class="text-2xl font-bold">🍿 What to Watch</h1>
+                <div id="tonightSituations" class="flex gap-2 overflow-x-auto no-scrollbar whitespace-nowrap py-1" aria-label="Viewing situation">
+                    <button type="button" data-situation="all" aria-pressed="true" class="min-h-11 shrink-0 rounded-full border border-slate-300 px-3 text-sm font-semibold aria-pressed:border-sky-500 aria-pressed:bg-sky-500/15 dark:border-slate-700">✨ All</button>
+                    <button type="button" data-situation="quick" aria-pressed="false" class="min-h-11 shrink-0 rounded-full border border-slate-300 px-3 text-sm font-semibold aria-pressed:border-sky-500 aria-pressed:bg-sky-500/15 dark:border-slate-700">🍜 30m Meal</button>
+                    <button type="button" data-situation="movie" aria-pressed="false" class="min-h-11 shrink-0 rounded-full border border-slate-300 px-3 text-sm font-semibold aria-pressed:border-sky-500 aria-pressed:bg-sky-500/15 dark:border-slate-700">🎬 ~2h Movie</button>
+                    <button type="button" data-situation="binge" aria-pressed="false" class="min-h-11 shrink-0 rounded-full border border-slate-300 px-3 text-sm font-semibold aria-pressed:border-sky-500 aria-pressed:bg-sky-500/15 dark:border-slate-700">🔥 2h+ Binge</button>
+                    <button type="button" data-situation="family" aria-pressed="false" class="min-h-11 shrink-0 rounded-full border border-slate-300 px-3 text-sm font-semibold aria-pressed:border-sky-500 aria-pressed:bg-sky-500/15 dark:border-slate-700">👨‍👩‍👧 Family</button>
+                    <button id="tonightMyOttsToggle" type="button" aria-pressed="false" class="min-h-11 shrink-0 rounded-full border border-slate-300 px-3 text-sm font-semibold aria-pressed:border-sky-500 aria-pressed:bg-sky-500/15 dark:border-slate-700">✓ My OTTs</button>
+                </div>
+            </div>
+            <section aria-labelledby="tonightHeroHeading">
+                <h2 id="tonightHeroHeading" class="mb-2 text-lg font-bold">🎯 Watch This Tonight</h2>
+                <div id="tonightHero" class="rounded-2xl border border-sky-200 bg-sky-50 p-4 dark:border-sky-900 dark:bg-slate-900"></div>
+            </section>
+            <section id="tonightReadySection" aria-labelledby="tonightReadyHeading" class="hidden">
+                <h2 id="tonightReadyHeading" class="mb-2 text-lg font-bold">📌 Ready From Your List</h2>
+                <div id="tonightReadyRow" class="flex gap-3 overflow-x-auto no-scrollbar pb-2"></div>
+            </section>
+            <section id="tonightCircleSection" aria-labelledby="tonightCircleHeading" class="hidden">
+                <h2 id="tonightCircleHeading" class="mb-2 text-lg font-bold">🔥 Loved by Your Circle</h2>
+                <div id="tonightCircleRow" class="flex gap-3 overflow-x-auto no-scrollbar pb-2"></div>
+            </section>
+            <section aria-labelledby="tonightFreshHeading">
+                <div class="mb-2 flex items-center justify-between gap-2">
+                    <h2 id="tonightFreshHeading" class="text-lg font-bold">✨ Fresh For You</h2>
+                    <button id="tonightRefreshBtn" type="button" aria-label="Refresh fresh picks" title="Refresh fresh picks" class="min-h-11 min-w-11 rounded-xl text-lg text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800">↻</button>
+                </div>
+                <p id="tonightFreshStatus" role="status" class="text-sm text-slate-500 dark:text-slate-400"></p>
+                <div id="tonightFreshRow" class="flex gap-3 overflow-x-auto no-scrollbar pb-2"></div>
+            </section>
+        </section>
+
+        <section id="libraryView" class="hidden space-y-4">
             <div class="rounded-xl border-0 bg-transparent p-0 md:border md:border-slate-200 md:bg-white md:p-4 md:shadow-sm dark:md:border-slate-800 dark:md:bg-slate-900">
                 <div class="flex items-center justify-between gap-2">
                     <label for="activeListSelect" class="sr-only">Active watchlist</label>
@@ -299,7 +334,7 @@
 
         <footer class="mt-8 border-t border-slate-200 dark:border-slate-800 pt-3 text-center text-[10px] text-slate-400 dark:text-slate-500">
             <p>Streaming availability powered by TMDB &amp; JustWatch.</p>
-            <p class="mt-1">v2.23.0</p>
+            <p class="mt-1">v2.24.0</p>
             <details class="mx-auto mt-2 max-w-md text-left text-xs text-slate-500 dark:text-slate-400">
                 <summary class="cursor-pointer text-center">📱 How to Install as App</summary>
                 <ul class="mt-2 space-y-1">
@@ -309,10 +344,11 @@
                 </ul>
             </details>
         </footer>
-        <nav id="mobileBottomNav" class="md:hidden fixed bottom-0 inset-x-0 z-40 grid grid-cols-3 gap-1 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-950/95 px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 shadow-lg backdrop-blur" aria-label="Mobile navigation">
-            <button id="mobileNavLibraryBtn" type="button" onclick="switchView('library')" class="flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-bold"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="16" rx="1"/><path d="m17 5 4 14"/></svg> Library</button>
-            <button id="mobileNavAddBtn" type="button" onclick="switchView('add')" class="flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-bold"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8m-4-4h8"/></svg> Add</button>
-            <button id="mobileNavSharedBtn" type="button" class="flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-bold"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m2-15a3 3 0 0 1 0 6m4 9v-2a4 4 0 0 0-3-3.9"/></svg> Shared</button>
+        <nav id="mobileBottomNav" class="md:hidden fixed bottom-0 inset-x-0 z-40 grid grid-cols-4 gap-1 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-950/95 px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 shadow-lg backdrop-blur" aria-label="Mobile navigation">
+            <button id="mobileNavTonightBtn" type="button" onclick="switchView('tonight')" class="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-xs font-bold"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4L12 2Zm7 13v6m-3-3h6"/></svg> Tonight</button>
+            <button id="mobileNavLibraryBtn" type="button" onclick="switchView('library')" class="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-xs font-bold"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="16" rx="1"/><path d="m17 5 4 14"/></svg> Library</button>
+            <button id="mobileNavAddBtn" type="button" onclick="switchView('add')" class="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-xs font-bold"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8m-4-4h8"/></svg> Add</button>
+            <button id="mobileNavSharedBtn" type="button" class="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-xs font-bold"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m2-15a3 3 0 0 1 0 6m4 9v-2a4 4 0 0 0-3-3.9"/></svg> Shared</button>
         </nav>
     </div>
 
@@ -345,7 +381,7 @@
             <div class="shrink-0 px-4 pt-2 md:pt-4"><div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div><div class="flex items-center justify-between"><h2 class="text-base font-bold">Title Preview</h2><button id="closeDetailPreviewBtn" type="button" aria-label="Close preview" class="w-9 h-9 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></div>
             <div class="min-h-0 flex-1 overflow-y-auto p-4">
             <div class="flex items-start gap-4">
-                <img id="detailPreviewPoster" alt="" class="hidden aspect-[2/3] w-24 shrink-0 rounded-xl object-cover sm:w-28">
+                <img id="detailPreviewPoster" loading="lazy" decoding="async" alt="" class="hidden aspect-[2/3] w-24 shrink-0 rounded-xl object-cover sm:w-28">
                 <div id="detailPreviewPosterFallback" class="hidden aspect-[2/3] w-24 shrink-0 items-center justify-center rounded-xl bg-slate-200 dark:bg-slate-800 text-4xl sm:w-28">🎬</div>
                 <div class="min-w-0 flex-1">
                     <h3 id="detailPreviewTitle" class="text-xl font-extrabold"></h3>

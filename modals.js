@@ -115,7 +115,7 @@ function showToast(message, variant = 'success', action = null) {
 }
 
 // Open a quick preview with title details and the right add or watched action.
-async function openDetailPreview(item, isSaved = Boolean(item?.docId)) {
+async function openDetailPreview(item, isSaved = Boolean(item?.docId), reviewList = getActiveSharedList()) {
     if (!item) return;
     showModal('detailPreviewModal');
     activePreviewItem = item;
@@ -158,7 +158,7 @@ async function openDetailPreview(item, isSaved = Boolean(item?.docId)) {
     overview.textContent = item.overview || 'No synopsis is available for this title.';
     aiReason?.classList.toggle('hidden', !item.aiReason);
     if (aiReason) aiReason.textContent = item.aiReason ? `🤖 AI Pick: ${item.aiReason}` : '';
-    renderDetailFriendReviews(item);
+    renderDetailFriendReviews(item, reviewList);
     const region = getActiveRegion();
     const renderProviders = (availability, providerRegion) => {
         const paid = availability.platforms || (availability.platform && !availability.platform.startsWith('Not Streaming') && !availability.platform.startsWith('Free: ') ? [availability.platform] : []);
@@ -185,9 +185,9 @@ async function openDetailPreview(item, isSaved = Boolean(item?.docId)) {
     }
 }
 
-function renderDetailFriendReviews(item) {
+function renderDetailFriendReviews(item, list) {
     const section = document.getElementById('detailPreviewFriendsTakes');
-    const reviews = getFriendReviews(item).sort((left, right) => right.watchedAt - left.watchedAt);
+    const reviews = getFriendReviews(item, list).sort((left, right) => right.watchedAt - left.watchedAt);
     section.classList.toggle('hidden', reviews.length === 0);
     document.getElementById('detailPreviewFriendReviews').innerHTML = reviews.map(review => {
         const label = [review.name || 'Friend', formatReviewStars(review.stars)].filter(Boolean).map(escapeHtml).join(' • ');
@@ -433,12 +433,12 @@ async function renderTonightWatchlistPicks() {
 }
 
 // Keep Pick Tonight recommendations within the active region and the user's available services.
-function isCandidateStreamableForUser(candidate) {
+function isCandidateStreamableForUser(candidate, subscriptions = getUserSubscriptions()) {
     if (!candidate || typeof candidate !== 'object') return false;
     const platforms = (Array.isArray(candidate.platforms) ? candidate.platforms : []).map(normalizePlatformName);
     const freePlatforms = (Array.isArray(candidate.freePlatforms) ? candidate.freePlatforms : []).map(normalizePlatformName);
-    const subscriptions = (Array.isArray(userProfile?.subscriptions) ? userProfile.subscriptions : []).map(normalizePlatformName);
-    if (subscriptions.length) return platforms.some(platform => subscriptions.includes(platform)) || freePlatforms.length > 0;
+    const subscribed = subscriptions.map(normalizePlatformName);
+    if (subscribed.length) return platforms.some(platform => subscribed.includes(platform)) || freePlatforms.length > 0;
     return platforms.length > 0 || freePlatforms.length > 0;
 }
 
@@ -456,7 +456,7 @@ async function fetchTonightAvailability(candidates, region) {
         setTonightAvailabilityBadge(candidate);
         return candidate;
     }));
-    return settled.filter(result => result.status === 'fulfilled').map(result => result.value).filter(isCandidateStreamableForUser);
+    return settled.filter(result => result.status === 'fulfilled').map(result => result.value).filter(candidate => isCandidateStreamableForUser(candidate));
 }
 
 function normalizeTonightCandidate(item, fallbackMediaType = '') {

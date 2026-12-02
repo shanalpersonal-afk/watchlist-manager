@@ -735,14 +735,16 @@ function clearCandidateSearch() {
     document.getElementById('candidateSearchBtn')?.removeAttribute('disabled');
 }
 
-function isAlreadyInWatchlist(candidate) {
+function isAlreadyInWatchlist(candidate, items = currentWatchlistItems) {
     if (!candidate || typeof candidate !== 'object') return false;
     const candidateTitle = String(candidate.title || '').trim().toLocaleLowerCase();
     const candidateYear = String(candidate.year || 'N/A');
-    return (Array.isArray(currentWatchlistItems) ? currentWatchlistItems : []).some(item => item && (
-        (item.tmdbId !== undefined && String(item.tmdbId) === String(candidate.id)) ||
-        ((item.title || '').trim().toLocaleLowerCase() === candidateTitle && String(item.year || 'N/A') === candidateYear)
-    ));
+    const candidateType = candidate.mediaType || candidate.type;
+    return (Array.isArray(items) ? items : []).some(item => {
+        if (!item || (item.type && candidateType && item.type !== candidateType)) return false;
+        return (candidate.id != null && String(item.tmdbId) === String(candidate.id)) ||
+            (candidateTitle && (item.title || '').trim().toLocaleLowerCase() === candidateTitle && String(item.year || 'N/A') === candidateYear);
+    });
 }
 
 function renderCandidateResults(candidates) {

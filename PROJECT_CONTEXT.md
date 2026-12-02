@@ -1,6 +1,18 @@
 # Project Context: Watchlist Studio
 
-**Current version and status.** v2.23.0 is implemented in the browser source. Live GitHub Pages and Firestore verification is pending.
+**Current version and status.** v2.24.0 is implemented in the browser and Cloudflare Worker source. Live GitHub Pages, Firestore, Worker, and first-render timing verification are pending.
+
+### v2.24.0 ✨ Tonight
+
+- Tonight opens after sign-in. Desktop navigation includes Tonight, My Library, and Add Titles. Mobile navigation adds a fourth SVG tab while retaining safe-area padding and the soft active tint. Incoming add links still open a title preview. Successful invite links open the joined Library.
+- The greeting follows the local clock. A single scrollable row offers All, 30m Meal, ~2h Movie, 2h+ Binge, Family, and My OTTs. My OTTs starts enabled when subscriptions are configured and includes free and ad-supported services.
+- The spotlight starts with an eligible unwatched title from the active Library and uses a Fresh pick when the Library has no matches. It offers Trailer, Watched or Add, and Next Pick. Ready From Your List and Loved by Your Circle hide when empty. The Circle shelf shows recent four- and five-star reviews from all joined lists over the past 30 days and omits watched and dismissed titles.
+- Fresh For You has three layers covering regional streaming trends, TMDB taste or seed matches, and Gemini picks. A cold profile starts with regional trends. Library titles or taste preferences activate the personalized layers. The shelves render from local data first. Fresh picks use a 24-hour cache at `watchlist_tonight_cache_${uid}_${region}`, with a refresh control and separate regional batches for each situation and OTT selection.
+- Taste compression sends up to four genres, four languages, 12 loved anchors, 20 dismissed titles, and 60 exclusions. The browser checks the full current list before displaying a recommendation. The Worker caps incoming lists and requests 8–10 picks. New saved titles carry available genre and runtime data. Personal watched actions record recency. Tonight looks up missing runtimes and region availability in bounded batches.
+- `discover.js` adds `initTonightHome()`, `resetTonightHome()`, `getTonightGreeting()`, `scoreTonightSituation()`, `updateTonightHome()`, `renderTonightHome()`, `renderTonightHero()`, `renderTonightRow()`, `getTonightReadyPicks()`, `getTonightFreshPicks()`, `getTonightCache()`, `loadTonightCacheEntry()`, `loadTonightTrending()`, `loadTonightTaste()`, `loadTonightMissingMetadata()`, `buildCompressedTastePayload()`, and `requestTasteRecommendations()`. It updates `loadAIPicksRecommendations()`, `saveTasteOnboarding()`, and `mapTrendingResult()`.
+- `store.js` adds `syncTonightListListeners()`, `clearTonightListListeners()`, `readWatchlistSnapshot()`, and `getTonightCirclePicks()`. It updates `initializeAuthStateListener()`, `loadUserProfile()`, `refreshRegionViews()`, `loadSharedLists()`, `joinSharedList()`, `switchActiveList()`, `setupFirebaseListener()`, `isItemWatchedForCurrentUser()`, `toggleWatched()`, `saveCandidateToWatchlist()`, and the dismiss and undo actions.
+- `api.js` updates `mapTMDBTitle()` and `searchTMDBCandidates()`. `library.js` updates `isAlreadyInWatchlist()`. `modals.js` updates `openDetailPreview()`, `renderDetailFriendReviews()`, `isCandidateStreamableForUser()`, and `fetchTonightAvailability()`. `app.js` updates `switchView()` and startup wiring. `worker.js` updates `handleAiRecommendations()` and `buildAiRecommendationPrompt()`. `tour.js` updates `APP_UPDATES`, `WATCHLIST_TOUR_STEPS`, `showWatchlistTourStep()`, and `positionTourTooltip()`.
+- **Next roadmap item.** 📷 Photo / Screenshot-to-Watchlist (“Shazam for TV & Reels”). Resolve a candidate from a photo or screenshot, show the match in a title preview, and let the user confirm before adding.
 
 ### v2.23.0 4-Friend Watch Circle
 
@@ -295,7 +307,7 @@ Watchlist Studio is a personal media discovery and tracking app. It helps users 
 ## 5. Remaining Next Steps
 
 - **Known issues.** Pick Tonight can return fewer than two fresh picks when the regional catalog is sparse, titles lack card metadata, or the available titles are already saved or dismissed. TMDB and JustWatch coverage varies by country and service.
-- Verify all four regions live after publishing GitHub Pages and deploying the Worker.
+- Verify Tonight on GitHub Pages with cold and cached profiles, all four regions, both deep-link types, and a 500-title Library. Measure warm first-render latency on a phone and deploy the updated Worker for the compressed AI prompt.
 - Verify shared list access and verdict writes with real testers. Observe Firebase Analytics and `errorLogs`.
 
 

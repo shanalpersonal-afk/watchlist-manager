@@ -21,7 +21,7 @@ let tourOpenedFilterDrawer = false;
 let tourTarget = null;
 let tourOriginalStyles = null;
 let tourStartingView = null;
-let currentViewName = 'library';
+let currentViewName = 'tonight';
 let candidateSearchDebounce = null;
 let candidateSearchToken = 0;
 let activePreviewItem = null;
@@ -74,8 +74,9 @@ function toggleTheme() {
 }
 
 function switchView(viewName) {
-    if (viewName !== 'library' && viewName !== 'add') return;
+    if (!['tonight', 'library', 'add'].includes(viewName)) return;
     currentViewName = viewName;
+    document.getElementById('tonightView')?.classList.toggle('hidden', viewName !== 'tonight');
     document.getElementById('libraryView')?.classList.toggle('hidden', viewName !== 'library');
     document.getElementById('addView')?.classList.toggle('hidden', viewName !== 'add');
 
@@ -84,6 +85,8 @@ function switchView(viewName) {
     const mobileActiveClasses = ['bg-sky-500/15', 'text-sky-400'];
     const mobileInactiveClasses = ['text-slate-700', 'dark:text-slate-200'];
     [
+        ['navTonightBtn', 'tonight', desktopActiveClasses, desktopInactiveClasses],
+        ['mobileNavTonightBtn', 'tonight', mobileActiveClasses, mobileInactiveClasses],
         ['navLibraryBtn', 'library', desktopActiveClasses, desktopInactiveClasses],
         ['navAddBtn', 'add', desktopActiveClasses, desktopInactiveClasses],
         ['mobileNavLibraryBtn', 'library', mobileActiveClasses, mobileInactiveClasses],
@@ -96,8 +99,9 @@ function switchView(viewName) {
         button.setAttribute('aria-current', buttonView === viewName ? 'page' : 'false');
     });
 
-    const nextHash = viewName === 'library' ? '#library' : '#add';
+    const nextHash = `#${viewName}`;
     if (window.location.hash !== nextHash) window.location.hash = nextHash;
+    if (viewName === 'tonight') updateTonightHome();
     if (viewName === 'add' && document.getElementById('trendingPanel')?.open) {
         if (discoverMode === 'ai') loadAIPicksRecommendations();
         else resetTrendingDiscover();
@@ -222,7 +226,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('joinSharedListBtn')?.addEventListener('click', () => joinSharedList(document.getElementById('joinInviteCodeInput')?.value));
     document.getElementById('copySharedListCodeBtn')?.addEventListener('click', () => copyActiveSharedListValue('code'));
     document.getElementById('copySharedListLinkBtn')?.addEventListener('click', () => copyActiveSharedListValue('link'));
-    document.getElementById('mobileNavSharedBtn')?.addEventListener('click', () => showModal('sharedListModal'));
+    document.getElementById('mobileNavSharedBtn')?.addEventListener('click', openSharedListsModal);
     ['closeDetailPreviewBtn', 'closeDetailPreviewBackdrop'].forEach(id => document.getElementById(id)?.addEventListener('click', closeDetailPreview));
     document.getElementById('detailPreviewActionBtn')?.addEventListener('click', handleDetailPreviewAction);
     ['closeWatchVerdictBtn', 'closeWatchVerdictBackdrop'].forEach(id => document.getElementById(id)?.addEventListener('click', closeWatchVerdictModal));
@@ -253,7 +257,8 @@ document.addEventListener('DOMContentLoaded', () => {
     updateWatchableNowButton();
     updateLibraryFilterIndicator();
     updateDiscoverFilterUI();
-    switchView('library');
+    initTonightHome();
+    switchView('tonight');
     window.addEventListener('resize', positionTourTooltip);
     window.addEventListener('scroll', positionTourTooltip, { passive: true });
 

@@ -33,7 +33,7 @@ function logAppError(source, error) {
         db.collection('errorLogs').add({
             message,
             source: String(source || 'unknown'),
-            version: 'v2.23.0',
+            version: 'v2.24.0',
             userAgent: navigator.userAgent,
             uid: currentUser.uid,
             timestamp: firebase.firestore.FieldValue.serverTimestamp()
@@ -54,12 +54,20 @@ function initializeAuthStateListener() {
         const splash = document.getElementById('splashScreen');
         const dashboard = document.getElementById('appDashboard');
         if (user) {
+            if (currentUser?.uid !== user.uid) {
+                resetTonightHome();
+                clearTonightListListeners();
+                currentWatchlistItems = [];
+                activeListId = 'personal';
+                userSharedLists = [];
+            }
             currentUser = user;
             if (splash) splash.classList.add('hidden');
             if (dashboard) dashboard.classList.remove('hidden');
             document.getElementById('userNameDisplay').textContent = user.displayName || user.email;
             if (user.photoURL) document.getElementById('userAvatar').src = user.photoURL;
             setupFirebaseListener();
+            switchView('tonight');
             loadSharedLists();
             const params = new URLSearchParams(window.location.search);
             const addCode = params.get('add');
@@ -76,10 +84,14 @@ function initializeAuthStateListener() {
                 const cleanUrl = new URL(window.location.href);
                 cleanUrl.searchParams.delete('join');
                 window.history.replaceState({}, '', `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`);
-                joinSharedList(joinCode);
+                joinSharedList(joinCode).then(joined => {
+                    if (joined && currentUser?.uid === user.uid) switchView('library');
+                });
             }
         } else {
             currentUser = null;
+            clearTonightListListeners();
+            resetTonightHome();
             if (unsubscribeWatchlist) { unsubscribeWatchlist(); unsubscribeWatchlist = null; }
             if (unsubscribeSharedLists) { unsubscribeSharedLists(); unsubscribeSharedLists = null; }
             userSharedLists = [];
@@ -180,6 +192,7 @@ async function loadUserProfile() {
         applyProfileDefaultsToDiscover();
         updateWatchableNowButton();
         renderWatchlist();
+        updateTonightHome();
         const tourDoneLocally = localStorage.getItem(`watchlist_tour_done_${uid}`) === 'true';
         const tasteDoneLocally = localStorage.getItem(`watchlist_taste_done_${uid}`) === 'true';
         if (!userProfile.hasCompletedTour && !tourDoneLocally) {
@@ -267,6 +280,7 @@ function refreshRegionViews(reloadDiscover = false) {
     applyProfileDefaultsToDiscover();
     updateWatchableNowButton();
     renderWatchlist();
+    updateTonightHome();
     const panel = document.getElementById('trendingPanel');
     if (panel?.open && (reloadDiscover || !document.getElementById('addView')?.classList.contains('hidden'))) {
         resetTrendingDiscover();
@@ -364,6 +378,7 @@ function loadSharedLists() {
             updateActiveListControls();
             renderSharedLists();
             renderFriendsActivityFeed();
+            updateTonightHome();
         }, error => {
             console.error('Could not load shared lists.', error);
             const status = document.getElementById('sharedListsStatus');
@@ -457,6 +472,7 @@ async function joinSharedList(code) {
         if (status) status.textContent = `Joined ${listDoc.data().name || 'shared list'}.`;
         trackEvent('shared_list_joined', { list_id: listDoc.id });
         switchActiveList(listDoc.id);
+        return true;
     } catch (error) {
         console.error('Could not join shared list.', error);
         if (status) status.textContent = 'Could not join the list. Check your Firestore access rules.';
@@ -527,6 +543,7 @@ function switchActiveList(listId) {
     renderWatchlist();
     renderFriendsActivityFeed();
     setupFirebaseListener();
+    updateTonightHome();
 }
 
 function updateActiveListControls() {
@@ -618,6 +635,76 @@ function renderSharedLists() {
     });
 }
 
+const tonightListListeners = new Map();
+const tonightSharedItems = new Map();
+let tonightPersonalItems = [];
+
+function clearTonightListListeners() {
+    tonightListListeners.forEach(unsubscribe => unsubscribe());
+    tonightListListeners.clear();
+    tonightSharedItems.clear();
+    tonightPersonalItems = [];
+}
+
+function syncTonightListListeners() {
+    if (!db || !currentUser) return;
+    const uid = currentUser.uid;
+    const listIds = new Set(userSharedLists.filter(list => list.id !== activeListId).map(list => list.id));
+    if (activeListId !== 'personal') listIds.add('personal');
+    tonightListListeners.forEach((unsubscribe, listId) => {
+        if (listIds.has(listId)) return;
+        unsubscribe();
+        tonightListListeners.delete(listId);
+        tonightSharedItems.delete(listId);
+    });
+    listIds.forEach(listId => {
+        if (tonightListListeners.has(listId)) return;
+        const field = listId === 'personal' ? 'userId' : 'listId';
+        const query = db.collection('watchlist').where(field, '==', listId === 'personal' ? uid : listId);
+        const unsubscribe = query.onSnapshot(snapshot => {
+            if (currentUser?.uid !== uid || tonightListListeners.get(listId) !== unsubscribe) return;
+            const items = readWatchlistSnapshot(snapshot, listId);
+            if (listId === 'personal') tonightPersonalItems = items;
+            else tonightSharedItems.set(listId, items);
+            renderTonightHome();
+        }, error => logAppError('tonight_list', error));
+        tonightListListeners.set(listId, unsubscribe);
+    });
+}
+
+function readWatchlistSnapshot(snapshot, listId) {
+    return snapshot.docs.map(doc => ({ ...doc.data(), docId: doc.id }))
+        .filter(item => listId !== 'personal' || !item.listId);
+}
+
+function getTonightCirclePicks() {
+    const shared = userSharedLists.flatMap(list => (list.id === activeListId ? currentWatchlistItems : tonightSharedItems.get(list.id) || [])
+        .map(item => ({ item, list })));
+    const personal = activeListId === 'personal' ? currentWatchlistItems : tonightPersonalItems;
+    const watched = [...personal, ...shared.map(entry => entry.item)].filter(isItemWatchedForCurrentUser);
+    const dismissed = new Set(userProfile.dismissedIds);
+    const cutoff = Date.now() - 30 * 86400000;
+    const recent = shared.flatMap(({ item, list }) => {
+        const candidate = normalizeTonightCandidate({
+            ...item,
+            genre: item.genre || 'General',
+            language: item.language || 'Unknown Language'
+        }, item.type);
+        if (dismissed.has(String(candidate.id))) return [];
+        const review = getFriendReviews(item, list)
+            .filter(review => review.stars >= 4 && review.stars <= 5 && review.watchedAt >= cutoff)
+            .sort((a, b) => b.watchedAt - a.watchedAt)[0];
+        return review ? [{ item, list, review, candidate }] : [];
+    }).sort((a, b) => b.review.watchedAt - a.review.watchedAt);
+    const seen = new Set();
+    return recent.filter(({ candidate }) => {
+        const key = getTonightTitleKey(candidate);
+        if (seen.has(key) || isAlreadyInWatchlist(candidate, watched)) return false;
+        seen.add(key);
+        return true;
+    }).slice(0, 16);
+}
+
 function setupFirebaseListener() {
     if (currentUser) userProfileLoadPromise = loadUserProfile();
     if (unsubscribeWatchlist) {
@@ -632,13 +719,8 @@ function setupFirebaseListener() {
             : db.collection('watchlist').where('listId', '==', listeningListId);
         unsubscribeWatchlist = query.onSnapshot(snapshot => {
                 if (activeListId !== listeningListId || currentUser?.uid !== listeningUserId) return;
-                currentWatchlistItems = [];
-                snapshot.forEach(doc => {
-                    const item = doc.data();
-                    if (listeningListId !== 'personal' || !item.listId) {
-                        currentWatchlistItems.push({ docId: doc.id, ...item });
-                    }
-                });
+                currentWatchlistItems = readWatchlistSnapshot(snapshot, listeningListId);
+                if (listeningListId === 'personal') tonightPersonalItems = currentWatchlistItems;
                 const existingIds = new Set(currentWatchlistItems.map(item => item.docId));
                 selectedDocIds.forEach(docId => {
                     if (!existingIds.has(docId)) selectedDocIds.delete(docId);
@@ -646,6 +728,7 @@ function setupFirebaseListener() {
                 populateFilterDropdowns();
                 renderWatchlist();
                 renderFriendsActivityFeed();
+                updateTonightHome();
             });
     }
 }
@@ -672,6 +755,9 @@ async function saveCandidateToWatchlist(candidate, button = null) {
             title: candidate.title,
             year: candidate.year,
             genre: candidate.genre,
+            genreIds: candidate.genreIds || [],
+            runtime: candidate.runtime || null,
+            addedAt: Date.now(),
             rating: candidate.rating,
             language: candidate.language,
             poster: candidate.poster,
@@ -746,7 +832,7 @@ async function deleteAll() {
 }
 
 function isItemWatchedForCurrentUser(item) {
-    if (activeListId === 'personal' || !Array.isArray(item.watchedBy)) return Boolean(item.watched);
+    if (!item.listId || !Array.isArray(item.watchedBy)) return Boolean(item.watched);
     return item.watchedBy.includes(currentUser?.uid);
 }
 
@@ -774,7 +860,7 @@ async function toggleWatched(docId) {
     if (!db || !item || !currentUser) return;
     const ref = db.collection('watchlist').doc(docId);
     if (activeListId === 'personal') {
-        return ref.update({ watched: !item.watched });
+        return ref.update({ watched: !item.watched, watchedAt: item.watched ? null : Date.now() });
     }
     const list = getActiveSharedList();
     const uid = currentUser.uid;
@@ -817,6 +903,7 @@ async function dismissRecommendation(tmdbId, title = 'Recommendation', mediaType
     displayedTrendingIds.delete(id);
     const count = document.getElementById('hiddenRecommendationsCount');
     if (count) count.textContent = String(userProfile.dismissedIds.length);
+    updateTonightHome();
     await persistUserProfileSilently();
     showToast(`Hidden ${title}.`, 'success', { label: 'Undo', onClick: () => undoDismissRecommendation(id, cleanTitle, mediaType) });
 }
@@ -834,6 +921,7 @@ async function undoDismissRecommendation(tmdbId, title = '', mediaType = '') {
         userProfile.dismissedTitles = (userProfile.dismissedTitles || []).filter(value => value !== title);
     }
     trendingCache.clear();
+    updateTonightHome();
     await persistUserProfileSilently();
     resetTrendingDiscover();
 }
@@ -845,6 +933,7 @@ async function resetDismissedRecommendations() {
     const count = document.getElementById('hiddenRecommendationsCount');
     if (count) count.textContent = '0';
     trendingCache.clear();
+    updateTonightHome();
     await persistUserProfileSilently();
     resetTrendingDiscover();
 }

@@ -82,16 +82,9 @@ async function loadAIPicksRecommendations(forceRefresh = false) {
     const requestToken = ++trendingLoadToken;
     trendingPage = 1;
     document.getElementById('loadMoreTrendingBtn')?.classList.add('hidden');
-    const cleanBucket = items => [...new Map(items.map(item => {
-        const title = String(item.title || '').trim();
-        return [title.toLocaleLowerCase(), title];
-    }).filter(([key, title]) => key && title)).values()];
-    const lovedTitles = cleanBucket([...(userProfile.tasteSeedMovies || []), ...currentWatchlistItems.filter(item => isItemWatchedForCurrentUser(item))]);
-    const savedToWatch = cleanBucket(currentWatchlistItems.filter(item => !isItemWatchedForCurrentUser(item)));
-    const dismissedTitles = cleanBucket((userProfile.dismissedTitles || []).map(title => ({ title })));
-    const excludeTitles = cleanBucket([...currentWatchlistItems.map(item => ({ title: item.title })), ...dismissedTitles].map(item => ({ title: item.title })));
     const moodPrompt = document.getElementById('aiMoodInput')?.value.trim() || '';
-    const signature = JSON.stringify({ region, moodPrompt: moodPrompt.toLocaleLowerCase(), loved: lovedTitles.map(title => title.toLocaleLowerCase()).sort(), dismissed: dismissedTitles.map(title => title.toLocaleLowerCase()).sort() });
+    const payload = buildCompressedTastePayload(currentWatchlistItems, moodPrompt);
+    const signature = `${currentUser?.uid}|${JSON.stringify(payload)}`;
     if (forceRefresh) aiPicksCache.clear();
     if (!forceRefresh && aiPicksCache.has(signature)) {
         const cached = aiPicksCache.get(signature).filter(candidate => !isAlreadyInWatchlist(candidate) && !userProfile.dismissedIds.includes(String(candidate.id)));
@@ -101,33 +94,9 @@ async function loadAIPicksRecommendations(forceRefresh = false) {
     renderTrendingSkeletons(shelf);
 
     try {
-        const workerUrl = `${String(TMDB_PROXY_URL || '').replace(/\/+$/, '')}/ai/recommend`;
-        const response = await fetch(workerUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ lovedTitles, savedToWatch, dismissedTitles, languages: userProfile.languages || [], genres: userProfile.genres || [], subscriptions: userProfile.subscriptions || [], excludeTitles, moodPrompt, region })
-        });
-        if (!response.ok) throw new Error('AI request failed.');
-        const payload = await response.json();
-        const recommendations = Array.isArray(payload.recommendations) ? payload.recommendations : [];
-        if (!recommendations.length) throw new Error('AI returned no recommendations.');
-
-        const enrichedResults = await Promise.allSettled(recommendations.map(async recommendation => {
-            const matches = await searchTMDBCandidates(String(recommendation.title || ''));
-            const expectedType = recommendation.mediaType === 'tv' ? 'tv' : 'movie';
-            const sameType = matches.filter(match => match.mediaType === expectedType);
-            const desiredYearNumber = Number(recommendation.year || '');
-            const normalizedTitle = String(recommendation.title || '').trim().toLocaleLowerCase();
-            const match = sameType.slice().sort((a, b) => {
-                const titleMatch = candidate => [candidate.title, candidate.originalTitle].some(value => String(value || '').trim().toLocaleLowerCase() === normalizedTitle);
-                const yearDistance = candidate => Number.isFinite(desiredYearNumber) && Number.isFinite(Number(candidate.year)) ? Math.abs(Number(candidate.year) - desiredYearNumber) : Number.POSITIVE_INFINITY;
-                return Number(titleMatch(b)) - Number(titleMatch(a)) || yearDistance(a) - yearDistance(b) || (b.popularity || 0) - (a.popularity || 0);
-            })[0];
-            return match ? { ...match, aiReason: String(recommendation.reason || '').trim() } : null;
-        }));
+        const results = await requestTasteRecommendations(payload);
         if (requestToken !== trendingLoadToken) return;
-        const candidates = [...new Map(enrichedResults.flatMap(result => result.status === 'fulfilled' && result.value ? [result.value] : []).map(candidate => [`${candidate.mediaType}:${candidate.id}`, candidate])).values()]
-            .filter(candidate => !isAlreadyInWatchlist(candidate) && !userProfile.dismissedIds.includes(String(candidate.id))).slice(0, 10);
+        const candidates = results.filter(candidate => !isAlreadyInWatchlist(candidate) && !userProfile.dismissedIds.includes(String(candidate.id)));
         if (!candidates.length) throw new Error('AI titles could not be matched in TMDB.');
         renderTrendingShelf(candidates);
         document.getElementById('loadMoreTrendingBtn')?.classList.add('hidden');
@@ -141,6 +110,79 @@ async function loadAIPicksRecommendations(forceRefresh = false) {
         showToast('AI Picks are unavailable right now. Showing your personalized picks instead.', 'info');
         loadPersonalizedRecommendations();
     }
+}
+
+function buildCompressedTastePayload(items = currentWatchlistItems, moodPrompt = '') {
+    const signal = item => item.reviews?.[currentUser?.uid];
+    const recent = item => Number(signal(item)?.watchedAt || item.watchedAt || item.addedAt) || 0;
+    const ordered = items.slice().sort((a, b) => recent(b) - recent(a));
+    const liked = ordered.filter(item => Number(signal(item)?.stars || item.userRating) >= 4);
+    const likedItems = new Set(liked);
+    const watched = ordered.filter(isItemWatchedForCurrentUser);
+    const seeds = userProfile.tasteSeedMovies || [];
+    const anchors = [];
+    for (let index = 0; index < 12 && (seeds[index] || watched[index]); index += 1) {
+        if (watched[index]) anchors.push(watched[index]);
+        if (seeds[index]) anchors.push(seeds[index]);
+    }
+    const titles = (values, max) => {
+        const unique = new Map();
+        for (const value of values) {
+            const title = String(value || '').trim().slice(0, 160);
+            const key = title.toLocaleLowerCase();
+            if (title && !unique.has(key)) unique.set(key, title);
+            if (unique.size >= max) break;
+        }
+        return [...unique.values()];
+    };
+    const top = (preferences, field, max) => {
+        const counts = new Map();
+        const add = (value, weight) => {
+            if (value && !['General', 'Unknown Language'].includes(value)) {
+                counts.set(value, (counts.get(value) || 0) + weight);
+            }
+        };
+        preferences.forEach(value => add(field === 'language' ? LANGUAGE_NAMES[value] || value : value, items.length * 3 + 1));
+        items.forEach(item => add(item[field], likedItems.has(item) ? 3 : 1));
+        return [...counts].sort((a, b) => b[1] - a[1]).slice(0, max).map(([value]) => value);
+    };
+    return {
+        lovedTitles: titles([...liked, ...anchors].map(item => item.title), 12),
+        dismissedTitles: titles((userProfile.dismissedTitles || []).slice().reverse(), 20),
+        excludeTitles: titles(ordered.map(item => item.title), 60),
+        languages: top(userProfile.languages || [], 'language', 4),
+        genres: top(userProfile.genres || [], 'genre', 4),
+        subscriptions: getUserSubscriptions(),
+        moodPrompt: moodPrompt.slice(0, 500),
+        region: getActiveRegion()
+    };
+}
+
+async function requestTasteRecommendations(tastePayload) {
+    const workerUrl = `${String(TMDB_PROXY_URL || '').replace(/\/+$/, '')}/ai/recommend`;
+    const response = await fetch(workerUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(tastePayload)
+    });
+    if (!response.ok) throw new Error('AI request failed.');
+    const payload = await response.json();
+    const recommendations = Array.isArray(payload.recommendations) ? payload.recommendations.slice(0, 10) : [];
+    const enrichedResults = await Promise.allSettled(recommendations.map(async recommendation => {
+        const matches = await searchTMDBCandidates(String(recommendation.title || ''));
+        const expectedType = recommendation.mediaType === 'tv' ? 'tv' : 'movie';
+        const sameType = matches.filter(match => match.mediaType === expectedType);
+        const desiredYearNumber = Number(recommendation.year || '');
+        const normalizedTitle = String(recommendation.title || '').trim().toLocaleLowerCase();
+        const match = sameType.slice().sort((a, b) => {
+            const titleMatch = candidate => [candidate.title, candidate.originalTitle].some(value => String(value || '').trim().toLocaleLowerCase() === normalizedTitle);
+            const yearDistance = candidate => Number.isFinite(desiredYearNumber) && Number.isFinite(Number(candidate.year)) ? Math.abs(Number(candidate.year) - desiredYearNumber) : Number.POSITIVE_INFINITY;
+            return Number(titleMatch(b)) - Number(titleMatch(a)) || yearDistance(a) - yearDistance(b) || (b.popularity || 0) - (a.popularity || 0);
+        })[0];
+        return match ? { ...match, aiReason: String(recommendation.reason || '').trim() } : null;
+    }));
+    return [...new Map(enrichedResults.flatMap(result => result.status === 'fulfilled' && result.value ? [result.value] : [])
+        .map(candidate => [`${candidate.mediaType}:${candidate.id}`, candidate])).values()];
 }
 
 function applyProfileDefaultsToDiscover() {
@@ -337,8 +379,7 @@ async function saveTasteOnboarding() {
     await persistUserProfileSilently();
     hideModal('tasteOnboardingModal');
     applyProfileDefaultsToDiscover();
-    switchView('add');
-    loadPersonalizedRecommendations();
+    switchView('tonight');
     showToast('Taste profile saved. Your picks are ready.', 'success');
 }
 
@@ -354,6 +395,7 @@ function mapTrendingResult(result, mediaType = result.media_type) {
     const languageCode = result.original_language;
     const genreId = result.genre_ids?.[0];
     return {
+        genreIds: result.genre_ids || [],
         id: result.id,
         mediaType,
         title: result.title || result.name,
@@ -736,4 +778,461 @@ function renderTrendingShelf(candidates, append = false) {
         shelf.appendChild(card);
     });
     if (loadMoreButton) loadMoreButton.classList.remove('hidden');
+}
+
+// Tonight keeps network work out of the first render and ranks local titles immediately.
+const TONIGHT_CACHE_TTL = 24 * 60 * 60 * 1000;
+let tonightSituation = 'all';
+let tonightMyOtts = null;
+let tonightHeroIndex = 0;
+let tonightHomeCache = null;
+const tonightSavedMetadata = new Map();
+const tonightSavedAvailability = new Map();
+const tonightRowSignatures = new Map();
+let tonightHeroSignature = '';
+
+function getTonightGreeting(now = new Date()) {
+    const minutes = now.getHours() * 60 + now.getMinutes();
+    if ((minutes >= 720 && minutes < 870) || (minutes >= 1170 && minutes < 1290)) return '🍽️ Quick Mealtime Picks';
+    return minutes >= 1290 ? "🌙 Tonight's Picks" : '🍿 What to Watch';
+}
+
+function initTonightHome() {
+    const chips = document.getElementById('tonightSituations');
+    chips.addEventListener('click', event => {
+        const chip = event.target.closest('button');
+        if (!chip) return;
+        if (chip.id === 'tonightMyOttsToggle') tonightMyOtts = !useTonightMyOtts();
+        else tonightSituation = chip.dataset.situation;
+        tonightHeroIndex = 0;
+        updateTonightHome();
+    });
+    document.getElementById('tonightRefreshBtn').addEventListener('click', () => updateTonightHome(true));
+}
+
+function resetTonightHome() {
+    tonightSituation = 'all';
+    tonightMyOtts = null;
+    tonightHeroIndex = 0;
+    tonightHomeCache = null;
+    tonightSavedMetadata.clear();
+    tonightSavedAvailability.clear();
+    tonightRowSignatures.clear();
+    tonightHeroSignature = '';
+    ['tonightHero', 'tonightReadyRow', 'tonightCircleRow', 'tonightFreshRow'].forEach(id => document.getElementById(id).replaceChildren());
+}
+
+function useTonightMyOtts() {
+    return getUserSubscriptions().length > 0 && (tonightMyOtts ?? true);
+}
+
+function getTonightTitleKey(item) {
+    const id = item.id || item.tmdbId || item.title?.trim().toLocaleLowerCase();
+    return `${item.mediaType || item.type}:${id || item.docId}:${item.id || item.tmdbId ? '' : item.year || ''}`;
+}
+
+function scoreTonightSituation(item, situation) {
+    const type = item.mediaType || item.type;
+    const genres = new Set([...(item.genreIds || []).map(id => TMDB_GENRES[id]), item.genre]);
+    const light = ['Comedy', 'Animation', 'Family', 'Kids'].some(genre => genres.has(genre));
+    const heavy = ['Horror', 'Thriller', 'Crime', 'Mystery', 'War', 'War & Politics'].some(genre => genres.has(genre));
+    const runtime = Number(item.runtime) || item.minimumRuntime || 0;
+    switch (situation) {
+        case 'quick': return type === 'tv' && light && !heavy ? (runtime > 40 ? 0 : (runtime ? 4 : 2)) : 0;
+        case 'movie': return type === 'movie' ? (runtime >= 85 && runtime <= 130 ? 4 : 2) : 0;
+        case 'binge': return type === 'movie' ? (runtime >= 120 ? 3 : 0) : (heavy || genres.has('Drama') ? 3 : 0);
+        case 'family': return heavy ? 0 : (light ? 4 : (genres.has('Drama') || !item.genre || item.genre === 'General' ? 0 : 1));
+        default: return 1;
+    }
+}
+
+function getTonightCache() {
+    const key = `watchlist_tonight_cache_${currentUser.uid}_${getActiveRegion()}`;
+    if (tonightHomeCache?.key !== key) {
+        let data;
+        try { data = JSON.parse(localStorage.getItem(key)); } catch (error) { /* Storage may be unavailable. */ }
+        tonightHomeCache = { key, data: { ...(data || {}), trending: data?.trending || {} }, pending: new Set(), failed: new Set() };
+        tonightHeroIndex = 0;
+    }
+    return tonightHomeCache;
+}
+
+function getTonightCachePicks(entry) {
+    return entry && Date.now() - entry.time < TONIGHT_CACHE_TTL ? entry.picks || [] : [];
+}
+
+function getTonightTrendingKey() {
+    return `${tonightSituation}:${useTonightMyOtts() ? getUserSubscriptions().slice().sort().join('|') : ''}`;
+}
+
+function getTonightPreferenceKey() {
+    return JSON.stringify([
+        userProfile.genres, userProfile.languages, getUserSubscriptions(),
+        userProfile.tasteSeedMovies.map(getTonightTitleKey)
+    ]);
+}
+
+function getTonightReadyPicks() {
+    const region = getActiveRegion();
+    const myOtts = useTonightMyOtts();
+    const subscriptions = getUserSubscriptions();
+    return currentWatchlistItems.filter(item => !isItemWatchedForCurrentUser(item)).flatMap(item => {
+        const key = getTonightTitleKey(item);
+        const metadata = tonightSavedMetadata.get(key);
+        const availability = tonightSavedAvailability.get(`${region}:${key}`);
+        const local = {
+            ...item,
+            ...(metadata?.genreIds?.length ? { genreIds: metadata.genreIds } : {}),
+            runtime: metadata?.runtime || item.runtime,
+            ...(availability || {})
+        };
+        const score = scoreTonightSituation(local, tonightSituation);
+        if (!score) return [];
+        const inRegion = getItemPlatformRegion(local) === region;
+        const streamable = inRegion && isCandidateStreamableForUser({
+            ...local,
+            platforms: Array.isArray(local.platforms) ? local.platforms
+                : local.platform && !/^Not Streaming|^(?:🆓 )?Free:/.test(local.platform) ? [local.platform] : [],
+            freePlatforms: Array.isArray(local.freePlatforms) ? local.freePlatforms
+                : /^(?:🆓 )?Free:/.test(local.platform || '') ? [local.platform] : []
+        }, subscriptions);
+        if (myOtts && !streamable) return [];
+        const caption = inRegion && local.platform && !local.platform.startsWith('Not Streaming') ? local.platform : '';
+        return [{ item: local, score: score * 2 + Number(streamable), saved: true, caption }];
+    }).sort((a, b) => b.score - a.score || (Number(b.item.rating) || 0) - (Number(a.item.rating) || 0));
+}
+
+function getTonightFreshPicks(cache) {
+    const trendingKey = getTonightTrendingKey();
+    const allKey = trendingKey.replace(/^[^:]+:/, 'all:');
+    const trend = [...getTonightCachePicks(cache.data.trending[trendingKey])];
+    if (trendingKey !== allKey) trend.push(...getTonightCachePicks(cache.data.trending[allKey]));
+    const taste = getTonightCachePicks(cache.data.taste);
+    const ai = getTonightCachePicks(cache.data.ai);
+    const hasTaste = currentWatchlistItems.length > 0 || userProfile.tasteSeedMovies.length > 0 ||
+        userProfile.genres.length > 0 || userProfile.languages.length > 0;
+    const picks = [];
+    const seen = new Set();
+    const dismissed = new Set(userProfile.dismissedIds);
+    const subscriptions = useTonightMyOtts() ? getUserSubscriptions() : [];
+    const lists = hasTaste ? [ai, trend, taste] : [trend];
+    const ranked = lists.map(items => items.map(item => {
+        const runtime = tonightSavedMetadata.get(getTonightTitleKey(item))?.runtime;
+        return runtime ? { ...item, runtime } : item;
+    }).filter(item => scoreTonightSituation(item, tonightSituation) && isCandidateStreamableForUser(item, subscriptions))
+        .sort((a, b) => scoreTonightSituation(b, tonightSituation) - scoreTonightSituation(a, tonightSituation)));
+    for (let index = 0; index < Math.max(...ranked.map(items => items.length)); index += 1) {
+        for (const items of ranked) {
+            const item = items[index];
+            if (!item || dismissed.has(String(item.id)) || isAlreadyInWatchlist(item)) continue;
+            const key = getTonightTitleKey(item);
+            if (seen.has(key)) continue;
+            seen.add(key);
+            picks.push({ item });
+            if (picks.length === 16) return picks;
+        }
+    }
+    return picks;
+}
+
+function createTonightPoster(item, className, open) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `block aspect-[2/3] overflow-hidden rounded-xl bg-slate-200 dark:bg-slate-800 ${className}`;
+    button.setAttribute('aria-label', `Preview ${item.title || 'title'}`);
+    button.addEventListener('click', open);
+    if (item.poster) {
+        const image = document.createElement('img');
+        image.className = 'h-full w-full object-cover';
+        image.loading = 'lazy';
+        image.decoding = 'async';
+        image.alt = '';
+        image.src = item.poster;
+        button.appendChild(image);
+    } else {
+        button.textContent = '🎬';
+    }
+    return button;
+}
+
+function renderTonightRow(id, entries) {
+    const row = document.getElementById(`tonight${id}Row`);
+    row.tonightEntries = entries;
+    const section = document.getElementById(`tonight${id}Section`);
+    section?.classList.toggle('hidden', !entries.length);
+    const signature = JSON.stringify(entries.map(({ item, caption }) => [item.docId, item.id, item.poster, item.title, caption]));
+    if (tonightRowSignatures.get(id) === signature) return;
+    tonightRowSignatures.set(id, signature);
+    row.replaceChildren(...entries.map(({ item, caption }) => {
+        const card = document.createElement('article');
+        card.className = 'w-28 shrink-0 md:w-36';
+        const poster = createTonightPoster(item, 'w-full', () => {
+            const entry = row.tonightEntries.find(entry => entry.item === item ||
+                (entry.item.docId === item.docId && getTonightTitleKey(entry.item) === getTonightTitleKey(item)));
+            if (entry) openDetailPreview(entry.item, entry.saved === true, entry.list || getActiveSharedList());
+        });
+        card.innerHTML = `<p class="mt-1 truncate text-sm font-semibold">${escapeHtml(item.title || 'Untitled')}</p>${
+            caption ? `<p class="text-xs text-slate-500 dark:text-slate-400">${escapeHtml(caption)}</p>` : ''
+        }`;
+        card.prepend(poster);
+        return card;
+    }));
+}
+
+function renderTonightHero(picks, loading) {
+    const hero = document.getElementById('tonightHero');
+    const pick = picks.length ? picks[tonightHeroIndex % picks.length] : null;
+    const item = pick?.item;
+    const signature = JSON.stringify([activeListId, item, picks.length > 1, loading && !item]);
+    hero.tonightPick = pick;
+    if (tonightHeroSignature === signature) return;
+    tonightHeroSignature = signature;
+    if (!item) {
+        hero.textContent = loading ? 'Finding something to watch…' : 'No picks match these filters.';
+        return;
+    }
+
+    const poster = createTonightPoster(item, 'w-24 shrink-0 self-start sm:w-36', () => {
+        const current = hero.tonightPick;
+        if (current) openDetailPreview(current.item, current.saved === true);
+    });
+    hero.innerHTML = `<div class="flex gap-4">
+        <div class="min-w-0 flex-1 self-center">
+            <h3 class="break-words text-xl font-bold sm:text-2xl">${escapeHtml(item.title || 'Untitled')}</h3>
+            <p class="mt-1 text-sm text-slate-600 dark:text-slate-300">${escapeHtml([
+                item.year, item.mediaType === 'tv' || item.type === 'tv' ? 'TV Show' : 'Movie', item.rating && item.rating !== 'N/A' ? `⭐ ${item.rating}` : ''
+            ].filter(Boolean).join(' · '))}</p>
+            <p class="mt-2 line-clamp-3 text-sm text-slate-700 dark:text-slate-300">${escapeHtml(item.overview || '')}</p>
+        </div>
+    </div>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm font-semibold">
+        <a target="_blank" rel="noopener noreferrer" class="inline-flex min-h-11 items-center rounded-lg border border-sky-300 px-3 dark:border-sky-800">▶ Trailer</a>
+        <button type="button" class="min-h-11 rounded-lg bg-sky-700 px-3 text-white disabled:opacity-50">${pick.saved ? '✓ Watched' : '+ Add'}</button>
+        <button type="button" class="min-h-11 rounded-lg px-2 disabled:opacity-50" ${picks.length < 2 ? 'disabled' : ''}>🎲 Next Pick</button>
+    </div>`;
+    hero.firstElementChild.prepend(poster);
+    const trailer = hero.querySelector('a');
+    trailer.href = `https://www.youtube.com/results?search_query=${encodeURIComponent(`${item.title || ''} trailer`)}`;
+    const id = item.id || item.tmdbId;
+    if (id) fetchTMDBTrailerUrl(item.mediaType || item.type, id).then(url => { trailer.href = url; });
+
+    const [action, next] = hero.lastElementChild.querySelectorAll('button');
+    action.addEventListener('click', async () => {
+        if (pick.saved && item.listId) return openWatchVerdictModal(item);
+        action.disabled = true;
+        try {
+            if (pick.saved) {
+                await toggleWatched(item.docId);
+                showToast('Marked as watched.');
+            } else {
+                const added = await saveCandidateToWatchlist(item);
+                showToast(added ? 'Added to your watchlist.' : 'This title is already saved.', added ? 'success' : 'info');
+            }
+        } catch (error) {
+            showToast(`Could not update title: ${error.message}`, 'error');
+        } finally {
+            action.disabled = false;
+        }
+    });
+    next.addEventListener('click', () => {
+        tonightHeroIndex += 1;
+        renderTonightHome();
+    });
+}
+
+function renderTonightHome() {
+    if (!currentUser || currentViewName !== 'tonight' || userProfileUid !== currentUser.uid) return;
+    const cache = getTonightCache();
+    document.getElementById('tonightGreeting').textContent = getTonightGreeting();
+    document.querySelectorAll('#tonightSituations [data-situation]').forEach(chip => {
+        chip.setAttribute('aria-pressed', String(chip.dataset.situation === tonightSituation));
+    });
+    const ottToggle = document.getElementById('tonightMyOttsToggle');
+    ottToggle.setAttribute('aria-pressed', String(useTonightMyOtts()));
+    ottToggle.disabled = !getUserSubscriptions().length;
+    ottToggle.title = ottToggle.disabled ? 'Set your subscriptions in Profile & Preferences' : 'Filter by your subscriptions and free streaming';
+
+    const ready = getTonightReadyPicks();
+    const fresh = getTonightFreshPicks(cache);
+    const circle = getTonightCirclePicks().map(({ item, list, review, candidate }) => ({
+        item: list.id === activeListId ? item : candidate,
+        saved: list.id === activeListId,
+        list,
+        caption: `${review.name || 'Friend'} • ${review.stars}⭐ in ${list.name || 'Shared list'}`
+    }));
+    const shelves = { Ready: ready.slice(0, 20), Circle: circle, Fresh: fresh };
+    Object.entries(shelves).forEach(([id, entries]) => renderTonightRow(id, entries));
+    const preferenceKey = getTonightPreferenceKey();
+    const loading = [`trending:${getTonightTrendingKey()}`, `taste:${preferenceKey}`, `ai:${preferenceKey}`]
+        .some(key => cache.pending.has(key));
+    renderTonightHero(ready.length ? ready.slice(0, 20) : fresh, loading);
+    document.getElementById('tonightRefreshBtn').disabled = loading;
+    document.getElementById('tonightFreshStatus').textContent = fresh.length ? '' : loading
+        ? 'Finding fresh picks…' : 'No fresh streaming picks match these filters.';
+}
+
+async function fetchTonightTitles(path, params, mediaType) {
+    const response = await fetch(buildTMDBUrl(path, params));
+    if (!response.ok) throw new Error(`TMDB Tonight returned ${response.status}.`);
+    const data = await response.json();
+    return (data.results || []).map(result => mapTrendingResult(result, mediaType));
+}
+
+async function enrichTonightPool(items, region, subscriptions = []) {
+    const unique = [...new Map(items.filter(item => item.id && item.title && item.poster)
+        .map(item => [getTonightTitleKey(item), item])).values()];
+    const checked = await Promise.all(unique.map(async item => {
+        const availability = await fetchCandidatePlatforms(item.mediaType, item.id, region);
+        return { ...item, ...availability };
+    }));
+    if (checked.length && checked.every(item => !item.platformRegion)) throw new Error('Tonight streaming availability could not be loaded.');
+    return checked.filter(item => isCandidateStreamableForUser(item, subscriptions));
+}
+
+async function loadTonightTrending(region, situation, subscriptions, page, isExcluded) {
+    const providerMap = subscriptions.length ? await fetchWatchProviderMap(region) : new Map();
+    const providerIds = [...new Set(subscriptions.flatMap(name =>
+        (providerMap.get(normalizePlatformName(name)) || '').split('|').filter(Boolean)
+    ))].join('|');
+    const mediaTypes = situation === 'movie' ? ['movie'] : situation === 'quick' ? ['tv'] : ['movie', 'tv'];
+    const options = subscriptions.length ? [
+        ...(providerIds ? [{ providers: providerIds, monetization: 'flatrate' }] : []),
+        { monetization: 'free|ads' }
+    ] : [{ monetization: 'flatrate|free|ads' }];
+    const results = await Promise.allSettled(mediaTypes.flatMap(type => options.map(async ({ providers, monetization }) => {
+        const params = {
+            watch_region: region,
+            with_watch_monetization_types: monetization,
+            sort_by: 'popularity.desc',
+            'vote_count.gte': '5',
+            page: String(page)
+        };
+        if (providers) params.with_watch_providers = providers;
+        if (situation === 'quick') params.with_genres = '35|16|10751|10762';
+        if (situation === 'family') params.without_genres = '27,53,80,9648,10752,10768';
+        if (situation === 'binge' && type === 'tv') params.with_genres = '18|80|9648';
+        if (situation === 'binge' && type === 'movie') params['with_runtime.gte'] = '120';
+        const titles = await fetchTonightTitles(`/discover/${type}`, params, type);
+        return titles.map(item => situation === 'binge' && type === 'movie' ? { ...item, minimumRuntime: 120 } : item)
+            .filter(item => scoreTonightSituation(item, situation) && !isExcluded(item)).slice(0, options.length > 1 ? 6 : 12);
+    })));
+    if (results.every(result => result.status === 'rejected')) throw results[0].reason;
+    return enrichTonightPool(results.flatMap(result => result.status === 'fulfilled' ? result.value : []), region, subscriptions);
+}
+
+async function loadTonightTaste(region, seeds, preferences, isExcluded) {
+    const requests = seeds.map(seed => fetchTonightTitles(`/${seed.mediaType}/${encodeURIComponent(seed.id)}/recommendations`, { page: '1' }, seed.mediaType));
+    if (!requests.length) {
+        for (const type of ['movie', 'tv']) {
+            const params = { watch_region: region, with_watch_monetization_types: 'flatrate|free|ads', sort_by: 'popularity.desc', 'vote_count.gte': '5' };
+            const genre = TRENDING_GENRE_IDS[preferences.genres[0]]?.[type];
+            if (genre) params.with_genres = String(genre);
+            if (preferences.languages[0]) params.with_original_language = preferences.languages[0];
+            requests.push(fetchTonightTitles(`/discover/${type}`, params, type));
+        }
+    }
+    const results = await Promise.allSettled(requests);
+    if (results.every(result => result.status === 'rejected')) throw results[0].reason;
+    return enrichTonightPool(results.flatMap(result => result.status === 'fulfilled' ? result.value.filter(item => !isExcluded(item)).slice(0, 8) : []), region);
+}
+
+function loadTonightCacheEntry(cache, key, read, write, request, force) {
+    if (cache.pending.has(key) || (!force && (cache.failed.has(key) || (read() && Date.now() - read().time < TONIGHT_CACHE_TTL)))) return;
+    cache.pending.add(key);
+    cache.failed.delete(key);
+    request().then(picks => {
+        if (tonightHomeCache !== cache) return;
+        write({ picks, time: Date.now() });
+        try { localStorage.setItem(cache.key, JSON.stringify(cache.data)); } catch (error) { /* Keep the results in memory. */ }
+    }).catch(error => {
+        cache.failed.add(key);
+        if (tonightHomeCache === cache) console.warn('Could not refresh Tonight picks.', error);
+    }).finally(() => {
+        cache.pending.delete(key);
+        if (tonightHomeCache === cache) {
+            loadTonightMissingMetadata();
+            renderTonightHome();
+        }
+    });
+}
+
+function loadTonightMissingMetadata() {
+    if (currentViewName !== 'tonight' || !currentUser) return;
+    const cache = tonightHomeCache;
+    if (!cache) return;
+    const uid = currentUser.uid;
+    const region = getActiveRegion();
+    const unwatched = currentWatchlistItems.filter(item => item.tmdbId && !isItemWatchedForCurrentUser(item));
+    const availability = useTonightMyOtts() ? unwatched.filter(item =>
+        (scoreTonightSituation(item, tonightSituation) || (tonightSituation === 'binge' && item.type === 'movie')) &&
+        getItemPlatformRegion(item) !== region && !tonightSavedAvailability.has(`${region}:${getTonightTitleKey(item)}`)
+    ).slice(0, 12) : [];
+    for (const item of availability) {
+        const key = `${region}:${getTonightTitleKey(item)}`;
+        tonightSavedAvailability.set(key, null);
+        fetchCandidatePlatforms(item.type, item.tmdbId, region).then(value => {
+            if (currentUser?.uid !== uid) return;
+            tonightSavedAvailability.set(key, value);
+            renderTonightHome();
+        });
+    }
+    if (tonightSituation !== 'binge') return;
+    const fresh = [...getTonightCachePicks(cache.data.ai), ...getTonightCachePicks(cache.data.taste)];
+    const movies = [...unwatched, ...fresh].filter(item => (item.type || item.mediaType) === 'movie' && !item.runtime)
+        .filter(item => !tonightSavedMetadata.has(getTonightTitleKey(item))).slice(0, 12);
+    for (const item of movies) {
+        const key = getTonightTitleKey(item);
+        if (tonightSavedMetadata.has(key)) continue;
+        tonightSavedMetadata.set(key, null);
+        fetchTMDBTitleById('movie', item.tmdbId || item.id).then(value => {
+            if (currentUser?.uid !== uid) return;
+            tonightSavedMetadata.set(key, value);
+            renderTonightHome();
+        }).catch(() => { /* Keep the existing metadata when TMDB is unavailable. */ });
+    }
+}
+
+function updateTonightHome(force = false) {
+    if (!currentUser || currentViewName !== 'tonight' || userProfileUid !== currentUser.uid) return;
+    const cache = getTonightCache();
+    const region = getActiveRegion();
+    const situation = tonightSituation;
+    const key = getTonightTrendingKey();
+    const subscriptions = useTonightMyOtts() ? getUserSubscriptions() : [];
+    const library = currentWatchlistItems;
+    const dismissed = new Set(userProfile.dismissedIds);
+    const isExcluded = item => dismissed.has(String(item.id)) || isAlreadyInWatchlist(item, library);
+    const page = force && cache.data.trending[key]?.page === 1 ? 2 : 1;
+    syncTonightListListeners();
+    loadTonightCacheEntry(cache, `trending:${key}`, () => cache.data.trending[key], entry => {
+        cache.data.trending[key] = { ...entry, page };
+        Object.entries(cache.data.trending).forEach(([oldKey, oldEntry]) => {
+            if (Date.now() - oldEntry.time >= TONIGHT_CACHE_TTL) delete cache.data.trending[oldKey];
+        });
+    }, () => loadTonightTrending(region, situation, subscriptions, page, isExcluded), force);
+
+    const preferences = { genres: userProfile.genres, languages: userProfile.languages };
+    const recent = currentWatchlistItems.slice().sort((a, b) => Number(b.watchedAt || b.addedAt || 0) - Number(a.watchedAt || a.addedAt || 0));
+    const librarySeeds = recent.filter(item => item.tmdbId).map(item => ({
+        id: item.tmdbId, mediaType: item.type, watched: isItemWatchedForCurrentUser(item)
+    }));
+    const seeds = [...librarySeeds.filter(seed => seed.watched), ...userProfile.tasteSeedMovies, ...librarySeeds]
+        .filter(seed => seed.mediaType === 'movie' || seed.mediaType === 'tv');
+    const uniqueSeeds = [...new Map(seeds.map(seed => [getTonightTitleKey(seed), seed])).values()].slice(0, 2);
+    if (currentWatchlistItems.length || uniqueSeeds.length || preferences.genres.length || preferences.languages.length) {
+        const preferenceKey = getTonightPreferenceKey();
+        const loadPersonalized = (layer, request) => {
+            loadTonightCacheEntry(cache, `${layer}:${preferenceKey}`, () =>
+                cache.data[layer]?.preferenceKey === preferenceKey ? cache.data[layer] : null, entry => {
+                if (getTonightPreferenceKey() === preferenceKey) cache.data[layer] = { ...entry, preferenceKey };
+            }, request, force);
+        };
+        loadPersonalized('taste', () => loadTonightTaste(region, uniqueSeeds, preferences, isExcluded));
+        loadPersonalized('ai', async () => {
+            const picks = await requestTasteRecommendations(buildCompressedTastePayload(library));
+            return enrichTonightPool(picks.filter(item => !isExcluded(item)), region);
+        });
+    }
+    loadTonightMissingMetadata();
+    renderTonightHome();
 }
