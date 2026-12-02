@@ -151,6 +151,7 @@ async function endWatchlistTour(markCompleted = true, wasSkipped = false) {
 }
 
 const APP_UPDATES = [
+    { version: 'v2.25.0', date: '2026-12-02', title: 'Friends and hand-picked recommendations', items: ['Find friends by name, accept requests, and manage friendships from Circle.', 'Mark a title watched and choose whether to share it with all friends or selected friends.', 'See picks friends shared with you in Loved by Your Circle and Watch This Tonight.'] },
     { version: 'v2.24.4', date: '2026-12-02', title: 'Know what to watch tonight', items: ['Next Pick draws from friend favorites, your watchlist, and fresh picks without repeating a title.', 'The guided tour helps you pick something to watch, import titles, and share lists.'] },
     { version: 'v2.24.1', date: '2026-12-02', title: 'More fresh picks on Tonight', items: ['Choose a time slot and combine it with Family Safe or My OTTs.', 'Tonight searches more of your regional streaming catalog when fresh picks run low.'] },
     { version: 'v2.24.0', date: '2026-12-02', title: 'Tonight', items: ['Open Tonight for a pick from your list or a fresh recommendation.', 'Match picks to your plans and streaming subscriptions.', 'See recent four- and five-star recommendations from friends across your shared lists.'] },
@@ -176,5 +177,5 @@ const WATCHLIST_TOUR_STEPS = [
     { selector: '#tonightSituations', view: 'tonight', title: 'How much time do you have?', description: 'Tap 30m, ~2h, or Family Safe to match your mood right now.' },
     { selector: '#tonightHero', view: 'tonight', title: 'Your Tonight Spotlight', description: 'Blends your saved list, friend favorites, and fresh picks—tap Next Pick anytime.' },
     { selector: '#navAddBtn', mobileSelector: '#mobileNavAddBtn', view: 'add', title: 'Capture Reels & lists in 1 tap', description: 'Search any title or paste messy Instagram/WhatsApp lists.' },
-    { selector: '#navSharedBtn', mobileSelector: '#mobileNavSharedBtn', title: 'Your 4-Friend Watch Circle', description: 'Share a private list to see what friends watched and loved.' }
+    { selector: '#navSharedBtn', mobileSelector: '#mobileNavSharedBtn', title: 'Your Watch Circle', description: 'Find friends and share recommendations, or open Shared Lists to watch together.' }
 ];

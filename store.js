@@ -33,7 +33,7 @@ function logAppError(source, error) {
         db.collection('errorLogs').add({
             message,
             source: String(source || 'unknown'),
-            version: 'v2.24.4',
+            version: 'v2.25.0',
             userAgent: navigator.userAgent,
             uid: currentUser.uid,
             timestamp: firebase.firestore.FieldValue.serverTimestamp()
@@ -55,6 +55,10 @@ function initializeAuthStateListener() {
         const dashboard = document.getElementById('appDashboard');
         if (user) {
             if (currentUser?.uid !== user.uid) {
+                clearCircleSubscriptions();
+                closeSharedListsModal();
+                closeWatchVerdictModal();
+                closeDetailPreview();
                 resetTonightHome();
                 clearTonightListListeners();
                 currentWatchlistItems = [];
@@ -69,6 +73,9 @@ function initializeAuthStateListener() {
             setupFirebaseListener();
             switchView('tonight');
             loadSharedLists();
+            syncPublicProfile().catch(error => logAppError('public_profile_sync', error));
+            loadFriendships();
+            loadIncomingFriendPicks();
             const params = new URLSearchParams(window.location.search);
             const addCode = params.get('add');
             if (addCode) {
@@ -90,12 +97,15 @@ function initializeAuthStateListener() {
             }
         } else {
             currentUser = null;
+            clearCircleSubscriptions();
             clearTonightListListeners();
             resetTonightHome();
             if (unsubscribeWatchlist) { unsubscribeWatchlist(); unsubscribeWatchlist = null; }
             if (unsubscribeSharedLists) { unsubscribeSharedLists(); unsubscribeSharedLists = null; }
             userSharedLists = [];
             activeListId = 'personal';
+            closeSharedListsModal();
+            closeSharedListConfirmModal();
             closeWatchVerdictModal();
             closeDetailPreview();
             renderSharedLists();
@@ -339,6 +349,192 @@ function logoutUser() {
     if (auth) auth.signOut();
 }
 
+// Publish the display fields used by the signed-in Circle directory.
+async function syncPublicProfile() {
+    if (!db || !currentUser) return;
+    const { uid, displayName, photoURL } = currentUser;
+    const name = displayName || 'User';
+    await db.collection('publicProfiles').doc(uid).set({ uid, name, nameLower: name.toLowerCase(), photoURL: photoURL || '' });
+}
+
+async function searchPublicProfiles(query) {
+    const uid = currentUser?.uid;
+    const prefix = query.trim().toLowerCase();
+    if (!db || !uid || !prefix) return [];
+    const snapshot = await db.collection('publicProfiles').orderBy('nameLower')
+        .where('nameLower', '>=', prefix).where('nameLower', '<=', `${prefix}\uf8ff`).limit(10).get();
+    if (currentUser?.uid !== uid) return [];
+    return snapshot.docs.filter(doc => doc.id !== uid).map(doc => {
+        const { name, photoURL } = doc.data();
+        return { uid: doc.id, name, photoURL };
+    });
+}
+
+// One document per pair keeps requests mutual when both people send at once.
+let unsubscribeFriendships = null;
+let unsubscribeIncomingFriendPicks = null;
+let incomingFriendPicks = [];
+const friendshipsById = new Map();
+const acceptedFriendUids = new Set();
+
+function getFriendshipPairId(uidA, uidB) {
+    return [uidA, uidB].sort().join('_');
+}
+
+function getOtherFriendProfile(friendship) {
+    const uid = friendship.users.find(memberUid => memberUid !== currentUser?.uid);
+    const profile = friendship.userProfiles?.[uid];
+    return { uid, name: String(profile?.name || 'User'), photoURL: profile?.photoURL };
+}
+
+function getAcceptedFriendProfiles() {
+    return [...friendshipsById.values()].filter(friendship => friendship.status === 'accepted')
+        .map(getOtherFriendProfile).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function clearCircleSubscriptions() {
+    unsubscribeFriendships?.();
+    unsubscribeIncomingFriendPicks?.();
+    unsubscribeFriendships = null;
+    unsubscribeIncomingFriendPicks = null;
+    friendshipsById.clear();
+    acceptedFriendUids.clear();
+    incomingFriendPicks = [];
+    document.getElementById('friendshipsStatus').textContent = '';
+    renderCircleFriends();
+}
+
+function loadFriendships() {
+    unsubscribeFriendships?.();
+    const uid = currentUser.uid;
+    const updateFriendships = (docs, message = '') => {
+        friendshipsById.clear();
+        acceptedFriendUids.clear();
+        docs.forEach(doc => {
+            const data = doc.data();
+            if (!Array.isArray(data.users) || data.users.length !== 2 || !data.users.includes(uid)) return;
+            const friendship = { ...data, id: doc.id };
+            friendshipsById.set(doc.id, friendship);
+            if (friendship.status === 'accepted') acceptedFriendUids.add(getOtherFriendProfile(friendship).uid);
+        });
+        renderCircleFriends();
+        document.getElementById('friendshipsStatus').textContent = message;
+        renderWatchVerdictAudience();
+        updateTonightHome();
+    };
+    const unsubscribe = db.collection('friendships').where('users', 'array-contains', uid).onSnapshot(snapshot => {
+        if (currentUser?.uid === uid && unsubscribeFriendships === unsubscribe) updateFriendships(snapshot.docs);
+    }, error => {
+        if (currentUser?.uid !== uid || unsubscribeFriendships !== unsubscribe) return;
+        updateFriendships([], 'Could not load friendships.');
+        logAppError('friendships_listener', error);
+    });
+    unsubscribeFriendships = unsubscribe;
+}
+
+async function sendFriendRequest(targetUser) {
+    const user = currentUser;
+    if (!db || !user || !targetUser?.uid || targetUser.uid === user.uid) return;
+    const users = [user.uid, targetUser.uid].sort();
+    const ref = db.collection('friendships').doc(getFriendshipPairId(...users));
+    await db.runTransaction(async transaction => {
+        const snapshot = await transaction.get(ref);
+        if (currentUser?.uid !== user.uid || snapshot.exists) return;
+        transaction.set(ref, {
+            users,
+            status: 'pending',
+            requestedBy: user.uid,
+            userProfiles: {
+                [user.uid]: { name: user.displayName || 'User', photoURL: user.photoURL || '' },
+                [targetUser.uid]: { name: targetUser.name || 'User', photoURL: targetUser.photoURL || '' }
+            },
+            updatedAt: Date.now()
+        });
+    });
+}
+
+async function acceptFriendRequest(pairId) {
+    const uid = currentUser?.uid;
+    if (!db || !uid) return;
+    const ref = db.collection('friendships').doc(pairId);
+    await db.runTransaction(async transaction => {
+        const snapshot = await transaction.get(ref);
+        const data = snapshot.data();
+        if (currentUser?.uid !== uid || data?.status !== 'pending' || !data.users.includes(uid) || data.requestedBy === uid) {
+            throw new Error('This friend request is no longer available.');
+        }
+        transaction.update(ref, { status: 'accepted', updatedAt: Date.now() });
+    });
+}
+
+async function removeFriendship(pairId) {
+    const uid = currentUser?.uid;
+    const friendship = friendshipsById.get(pairId);
+    if (!db || !uid || !friendship) return;
+    const name = getOtherFriendProfile(friendship).name || 'this user';
+    const message = friendship.status === 'accepted' ? `Remove ${name} from your friends?`
+        : friendship.requestedBy === uid ? `Cancel your friend request to ${name}?` : `Decline the friend request from ${name}?`;
+    if (!window.confirm(message)) return;
+    const ref = db.collection('friendships').doc(pairId);
+    await db.runTransaction(async transaction => {
+        const snapshot = await transaction.get(ref);
+        if (currentUser?.uid !== uid || !snapshot.exists) return;
+        const data = snapshot.data();
+        if (!data.users.includes(uid) || data.status !== friendship.status || data.requestedBy !== friendship.requestedBy || data.updatedAt !== friendship.updatedAt) {
+            throw new Error('This friendship changed. Check the new status and try again.');
+        }
+        transaction.delete(ref);
+    });
+}
+
+function loadIncomingFriendPicks() {
+    unsubscribeIncomingFriendPicks?.();
+    const uid = currentUser.uid;
+    const unsubscribe = db.collection('friendPicks').where('audience', 'array-contains', uid).onSnapshot(snapshot => {
+        if (currentUser?.uid !== uid || unsubscribeIncomingFriendPicks !== unsubscribe) return;
+        incomingFriendPicks = snapshot.docs.map(doc => doc.data());
+        updateTonightHome();
+    }, error => {
+        if (currentUser?.uid !== uid || unsubscribeIncomingFriendPicks !== unsubscribe) return;
+        incomingFriendPicks = [];
+        updateTonightHome();
+        logAppError('friend_picks_listener', error);
+    });
+    unsubscribeIncomingFriendPicks = unsubscribe;
+}
+
+// Stage a pick alongside the watched update when a batch is provided.
+async function publishFriendPick(item, stars, note, audienceUids, batch = null) {
+    const user = currentUser;
+    if (!db || !user) throw new Error('Sign in before sharing a pick.');
+    const audience = [...new Set(audienceUids)];
+    if (!audience.length || audience.some(uid => !acceptedFriendUids.has(uid))) {
+        throw new Error('Choose friends who can receive this pick.');
+    }
+    const { platforms, freePlatforms } = getTonightStreamingOptions(item);
+    const pick = {
+        fromUid: user.uid,
+        fromName: user.displayName || 'User',
+        tmdbId: item.tmdbId || item.id || null,
+        mediaType: item.mediaType || item.type || 'movie',
+        title: item.title || 'Untitled',
+        poster: item.poster || null,
+        year: item.year ?? 'N/A',
+        rating: item.rating ?? 'N/A',
+        genre: item.genre || 'General',
+        language: item.language || 'Unknown Language',
+        platforms,
+        freePlatforms,
+        stars,
+        note: note.trim().slice(0, 120),
+        audience,
+        createdAt: Date.now()
+    };
+    const collection = db.collection('friendPicks');
+    if (batch) batch.set(collection.doc(), pick);
+    else await collection.add(pick);
+}
+
 // Keep a display profile on the list so members can identify each other.
 function getSharedListMemberProfile(user) {
     return { name: user.displayName || user.email, photoURL: user.photoURL || '' };
@@ -526,10 +722,6 @@ function closeSharedListConfirmModal() {
     hideModal('sharedListConfirmModal');
 }
 
-function closeSharedListsModal() {
-    hideModal('sharedListModal');
-}
-
 function switchActiveList(listId) {
     const isAvailable = listId === 'personal' || userSharedLists.some(list => list.id === listId);
     if (activeListId !== (isAvailable ? listId : 'personal')) {
@@ -678,14 +870,15 @@ function readWatchlistSnapshot(snapshot, listId) {
 }
 
 function compareTonightCircleReviews(a, b) {
-    return b.stars - a.stars || b.watchedAt - a.watchedAt;
+    return (b.stars || 0) - (a.stars || 0) || b.watchedAt - a.watchedAt;
 }
 
 function getTonightCirclePicks() {
     const shared = userSharedLists.flatMap(list => (list.id === activeListId ? currentWatchlistItems : tonightSharedItems.get(list.id) || [])
         .map(item => ({ item, list })));
     const personal = activeListId === 'personal' ? currentWatchlistItems : tonightPersonalItems;
-    const watched = [...personal, ...shared.map(entry => entry.item)].filter(isItemWatchedForCurrentUser);
+    const library = [...personal, ...shared.map(entry => entry.item)];
+    const watched = library.filter(isItemWatchedForCurrentUser);
     const dismissed = new Set(userProfile.dismissedIds);
     const cutoff = Date.now() - 30 * 86400000;
     const recent = shared.flatMap(({ item, list }) => {
@@ -699,14 +892,34 @@ function getTonightCirclePicks() {
             .filter(review => review.stars >= 4 && review.stars <= 5 && review.watchedAt >= cutoff)
             .sort(compareTonightCircleReviews)[0];
         return review ? [{ item, list, review, candidate }] : [];
-    }).sort((a, b) => compareTonightCircleReviews(a.review, b.review));
+    });
+    const friendPicks = incomingFriendPicks.flatMap(pick => {
+        if (!acceptedFriendUids.has(pick.fromUid) || !['movie', 'tv'].includes(pick.mediaType) || !Number.isFinite(pick.createdAt)) return [];
+        const candidate = normalizeTonightCandidate({
+            tmdbId: pick.tmdbId,
+            mediaType: pick.mediaType,
+            title: pick.title,
+            poster: typeof pick.poster === 'string' && pick.poster.startsWith('https://image.tmdb.org/') ? pick.poster : null,
+            year: pick.year,
+            rating: pick.rating,
+            genre: pick.genre || 'General',
+            language: pick.language || 'Unknown Language',
+            platforms: Array.isArray(pick.platforms) ? pick.platforms : [],
+            freePlatforms: Array.isArray(pick.freePlatforms) ? pick.freePlatforms : [],
+            platformRegion: null
+        });
+        if (dismissed.has(String(candidate.id)) || isAlreadyInWatchlist(candidate, library)) return [];
+        const review = { name: pick.fromName, stars: pick.stars, note: pick.note, watchedAt: pick.createdAt };
+        return [{ item: candidate, candidate, review, fromUid: pick.fromUid }];
+    });
     const seen = new Set();
-    return recent.filter(({ candidate }) => {
-        const key = getTonightTitleKey(candidate);
-        if (seen.has(key) || isAlreadyInWatchlist(candidate, watched)) return false;
-        seen.add(key);
-        return true;
-    }).slice(0, 16);
+    return [...recent, ...friendPicks].sort((a, b) => compareTonightCircleReviews(a.review, b.review))
+        .filter(({ candidate }) => {
+            const keys = getHeroTitleKeys(candidate);
+            if (keys.some(key => seen.has(key)) || isAlreadyInWatchlist(candidate, watched)) return false;
+            keys.forEach(key => seen.add(key));
+            return true;
+        }).slice(0, 16);
 }
 
 function setupFirebaseListener() {
@@ -841,22 +1054,34 @@ function isItemWatchedForCurrentUser(item) {
 }
 
 // Add the selected watchers and save only the signed-in member's review.
-async function saveSharedWatchVerdict(docId, memberIds, stars, note) {
+function saveSharedWatchVerdict(batch, docId, memberIds, review) {
     const list = getActiveSharedList();
     const user = currentUser;
     const item = currentWatchlistItems.find(entry => entry.docId === docId);
     if (!db || !user || !list || item?.listId !== list.id) throw new Error('This title is no longer in the active list.');
     const watchers = memberIds.filter(uid => list.members.includes(uid));
     if (!watchers.length) throw new Error('Select at least one watcher.');
-    await db.collection('watchlist').doc(docId).update({
-        watchedBy: firebase.firestore.FieldValue.arrayUnion(...watchers),
-        [`reviews.${user.uid}`]: {
-            name: getSharedListMemberProfile(user).name,
-            stars,
-            note: note.trim().slice(0, 120),
-            watchedAt: Date.now()
-        }
-    });
+    const changes = { watchedBy: firebase.firestore.FieldValue.arrayUnion(...watchers) };
+    if (review) changes[`reviews.${user.uid}`] = { ...review, name: getSharedListMemberProfile(user).name };
+    batch.update(db.collection('watchlist').doc(docId), changes);
+}
+
+// Save the watched state and a shared pick in one Firestore commit.
+async function saveWatchVerdict(docId, memberIds, stars, note, audienceUids, skipReview) {
+    const item = currentWatchlistItems.find(entry => entry.docId === docId);
+    if (!db || !currentUser || !item) throw new Error('This title is no longer in the active list.');
+    const watchedAt = Date.now();
+    const review = skipReview ? null : { stars, note: note.trim().slice(0, 120), watchedAt };
+    const batch = db.batch();
+    if (item.listId) {
+        saveSharedWatchVerdict(batch, docId, memberIds, review);
+    } else {
+        const changes = { watched: true, watchedAt };
+        if (review && (review.stars || review.note)) changes.watchVerdict = review;
+        batch.update(db.collection('watchlist').doc(docId), changes);
+    }
+    if (audienceUids.length) await publishFriendPick(item, stars, note, audienceUids, batch);
+    await batch.commit();
 }
 
 async function toggleWatched(docId) {

@@ -999,7 +999,8 @@ function renderTonightRow(id, entries) {
         const poster = createTonightPoster(item, 'w-full', () => {
             const entry = row.tonightEntries.find(entry => entry.item === item ||
                 (entry.item.docId === item.docId && getTonightTitleKey(entry.item) === getTonightTitleKey(item)));
-            if (entry) openDetailPreview(entry.item, entry.saved === true, entry.list || getActiveSharedList());
+            if (entry) openDetailPreview(entry.item, entry.saved === true,
+                entry.list || getActiveSharedList(), entry.fromUid ? entry.review : null);
         });
         card.innerHTML = `<p class="mt-1 truncate text-sm font-semibold">${escapeHtml(item.title || 'Untitled')}</p>${
             caption ? `<p class="text-xs text-slate-500 dark:text-slate-400">${escapeHtml(caption)}</p>` : ''
@@ -1167,7 +1168,8 @@ function renderTonightHero(picks, loading) {
 
     const poster = createTonightPoster(item, 'w-24 shrink-0 self-start sm:w-36', () => {
         const current = hero.tonightPick;
-        if (current) openDetailPreview(current.item, current.saved === true, current.list || getActiveSharedList());
+        if (current) openDetailPreview(current.item, current.saved === true,
+            current.list || getActiveSharedList(), current.fromUid ? current.review : null);
     });
     hero.innerHTML = `<div class="flex gap-4">
         <div class="min-w-0 flex-1 self-center">
@@ -1194,16 +1196,11 @@ function renderTonightHero(picks, loading) {
     const [action, next] = hero.lastElementChild.querySelectorAll('button');
     action.addEventListener('click', async () => {
         trackEvent('hero_converted', { source: item.heroSourceKey, action: pick.saved ? 'watched' : 'add' });
-        if (pick.saved && item.listId) return openWatchVerdictModal(item);
+        if (pick.saved) return openWatchVerdictModal(item);
         action.disabled = true;
         try {
-            if (pick.saved) {
-                await toggleWatched(item.docId);
-                showToast('Marked as watched.');
-            } else {
-                const added = await saveCandidateToWatchlist(item);
-                showToast(added ? 'Added to your watchlist.' : 'This title is already saved.', added ? 'success' : 'info');
-            }
+            const added = await saveCandidateToWatchlist(item);
+            showToast(added ? 'Added to your watchlist.' : 'This title is already saved.', added ? 'success' : 'info');
         } catch (error) {
             showToast(`Could not update title: ${error.message}`, 'error');
         } finally {
@@ -1233,18 +1230,25 @@ function renderTonightHome(forceRefresh = false) {
     const ready = getTonightReadyPicks();
     const fresh = getTonightFreshPicks(cache);
     loadTonightSituationPicks(cache, fresh.length, forceRefresh);
-    const circle = getTonightCirclePicks().map(({ item, list, review, candidate }) => ({
-        item: list.id === activeListId ? item : candidate,
-        saved: list.id === activeListId,
-        list,
-        review,
-        caption: `${review.name || 'Friend'} • ${review.stars}⭐ in ${list.name || 'Shared list'}`
-    }));
+    const circle = getTonightCirclePicks().map(({ item, list, review, candidate, fromUid }) => {
+        const saved = list?.id === activeListId;
+        const name = review.name || 'Friend';
+        const stars = formatReviewStars(review.stars);
+        return {
+            item: saved ? item : candidate,
+            saved,
+            list,
+            review,
+            fromUid,
+            caption: list ? `${name} • ${stars} in ${list.name || 'Shared list'}` : `${name} • ${stars || 'Shared with you'}`
+        };
+    });
     const shelves = { Ready: ready.slice(0, 20), Circle: circle, Fresh: fresh };
     Object.entries(shelves).forEach(([id, entries]) => renderTonightRow(id, entries));
     const preferenceKey = getTonightPreferenceKey();
     const loading = [`situation:${getTonightSituationKey()}`, `taste:${preferenceKey}`, `ai:${preferenceKey}`]
         .some(key => cache.pending.has(key));
+    loadTonightSavedAvailability(circle.filter(pick => pick.fromUid).map(pick => pick.item));
     const circleHero = getTonightCircleHeroPicks(circle, ready);
     const deck = getTonightHeroDeck(circleHero, ready, fresh);
     renderTonightHero(deck, loading);
@@ -1371,19 +1375,20 @@ function loadTonightCacheEntry(cache, key, read, write, request, force) {
     });
 }
 
-// Fill regional streaming details for saved titles with older metadata.
-function loadTonightSavedAvailability() {
+// Look up local streaming options for saved titles and friends' picks.
+function loadTonightSavedAvailability(items = currentWatchlistItems) {
     if (currentViewName !== 'tonight' || !currentUser || !useTonightMyOtts()) return;
     const uid = currentUser.uid;
     const region = getActiveRegion();
-    const titles = currentWatchlistItems.filter(item => item.tmdbId && !isItemWatchedForCurrentUser(item) &&
+    const titles = items.filter(item => item.tmdbId && !isItemWatchedForCurrentUser(item) &&
         scoreTonightSituation(item, tonightTimeSlot, tonightFamilySafe) &&
         getItemPlatformRegion(item) !== region && !tonightSavedAvailability.has(`${region}:${getTonightTitleKey(item)}`)
     ).slice(0, 12);
     for (const item of titles) {
         const key = `${region}:${getTonightTitleKey(item)}`;
+        if (tonightSavedAvailability.has(key)) continue;
         tonightSavedAvailability.set(key, null);
-        fetchCandidatePlatforms(item.type, item.tmdbId, region).then(availability => {
+        fetchCandidatePlatforms(item.mediaType || item.type, item.tmdbId, region).then(availability => {
             if (currentUser?.uid !== uid) return;
             tonightSavedAvailability.set(key, availability);
             renderTonightHome();

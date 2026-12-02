@@ -1,6 +1,17 @@
 # Project Context: Watchlist Studio
 
-**Current version and status.** v2.24.4 is implemented in the browser source. Live GitHub Pages and Firebase Analytics verification are pending.
+**Current version and status.** v2.25.0 is implemented in the browser source. Live verification on GitHub Pages and confirmation of deployed Firestore rules are pending.
+
+### v2.25.0 Friends directory and audience sharing
+
+- Circle opens with **Friends** and **Shared Lists** tabs. The Friends tab searches `publicProfiles` by name prefix and lists incoming requests, sent requests, and accepted friends. The Circle button dots on desktop and mobile indicate incoming requests. The Library's Share / Join Lists shortcut opens the Shared Lists tab.
+- Sign-in publishes the user's UID, display name, lowercase name, and avatar URL. `friendships` stores one document per sorted UID pair. Only the recipient can accept a pending request. Decline, Cancel, and Remove require confirmation. Both Circle listeners unsubscribe on sign-out or account change.
+- Marking a title watched from the personal Library, a shared list, or Tonight opens the verdict sheet. Ratings and one-line notes are optional. The sharing switch starts off. Turning it on lets the user send to all accepted friends or choose specific friends. Just Mark Watched skips the verdict and sharing. Shared Lists still track selected watchers in `watchedBy` and save the review in `reviews`. The watched update and any `friendPicks` write commit together.
+- Tonight merges audience-targeted picks with recent four- and five-star Shared List reviews in **Loved by Your Circle** and **Watch This Tonight**. Friend picks exclude watched, saved, and dismissed titles, and each incoming pick is checked against the current accepted friends. Unfriending removes friend picks from both Tonight surfaces on the friendship update. Shared List reviews follow list membership. Friend picks use the viewer's regional streaming availability in the hero when My OTTs is on.
+- `store.js` adds `syncPublicProfile()`, `searchPublicProfiles()`, `getFriendshipPairId()`, `getOtherFriendProfile()`, `getAcceptedFriendProfiles()`, `loadFriendships()`, `sendFriendRequest()`, `acceptFriendRequest()`, `removeFriendship()`, `loadIncomingFriendPicks()`, `clearCircleSubscriptions()`, `publishFriendPick()`, and `saveWatchVerdict()`. It updates `initializeAuthStateListener()`, `getTonightCirclePicks()`, and `saveSharedWatchVerdict()`.
+- `modals.js` adds `openCircleModal()`, `selectCircleTab()`, `scheduleFriendSearch()`, `renderFriendSearchResults()`, `renderCircleFriends()`, `createFriendProfileRow()`, and `renderWatchVerdictAudience()`. It now owns `closeSharedListsModal()` and updates `openWatchVerdictModal()`, `submitWatchVerdict()`, and the title preview. `app.js` wires the Circle and verdict controls. `library.js` routes watched actions through the verdict sheet. `discover.js` updates `renderTonightHome()`, `renderTonightHero()`, `renderTonightRow()`, and `loadTonightSavedAvailability()`. `tour.js` updates `APP_UPDATES` and the Circle tour step.
+- Confirm that deployed Firestore rules permit signed-in directory search and owner-only profile writes with the four public fields, restrict friendship queries and changes to participants with recipient-only acceptance, and restrict friend-pick writes to the sender and reads to the intended audience. The client applies the live friendship filter to recommendations. Test with separate accounts on GitHub Pages, including a recipient outside the selected audience and unfriending while Tonight is open.
+- **Next roadmap steps.** Pause feature work and gather analytics and feedback from real testers. Then build 📷 Photo / Screenshot-to-Watchlist to identify a title and preview the match before adding it.
 
 ### v2.24.4 Weighted Tonight Spotlight
 
@@ -140,11 +151,11 @@ Watchlist Studio is a personal media discovery and tracking app. It helps users 
 - `index.html`: page markup and ordered classic script tags.
 - `config.js`: browser configuration; unchanged.
 - `api.js`: TMDB requests, provider lookup, platform names, and social text parsing.
-- `store.js`: Firebase setup, profiles, shared lists, watchlist listener, and data mutations.
+- `store.js`: Firebase setup, profiles, friendships, audience-targeted picks, shared lists, and watchlist data.
 - `discover.js`: Discover, AI Picks caching, and taste onboarding.
 - `tour.js`: guided tour and What's New release notes.
 - `library.js`: Library filters, watchlist rendering, batch management, title search, and bulk import.
-- `modals.js`: shared modal controls, toasts, detail previews, and Pick Tonight.
+- `modals.js`: modal controls, Circle, watch verdicts, toasts, detail previews, and Pick Tonight.
 - `app.js`: shared browser state, theme and view controls, and DOM startup.
 - `worker.js`: Cloudflare Worker reference, including TMDB transient-error retries.
 
@@ -303,11 +314,11 @@ Watchlist Studio is a personal media discovery and tracking app. It helps users 
 - `manifest.json` — installable web app name, launch URL, standalone display mode, and colors.
 - `index.html` — splash, dashboard views, controls, modals, feedback link, and ordered classic scripts.
 - `api.js` — TMDB URL and details helpers, title searches, trailers, platform aliases, and regional provider lookups.
-- `store.js` — Firebase initialization, auth listener, user profile, shared lists, analytics, errors, and watchlist mutations.
+- `store.js` — Firebase initialization, auth, public and private profiles, friendships, friend picks, shared lists, analytics, and watchlist mutations.
 - `discover.js` — regional discovery, taste wizard, and in-memory AI Picks cache.
 - `tour.js` — guided tour and What's New release history.
 - `library.js` — Library filters, watchlist rendering, batch management, title search, and bulk import.
-- `modals.js` — shared modal controls, toasts, detail previews, and Pick Tonight.
+- `modals.js` — modal controls, Circle, watch verdicts, toasts, detail previews, and Pick Tonight.
 - `app.js` — shared state, theme and view controls, and startup wiring.
 - `style.css` — removed in v2.21.0 because the app does not use it.
 
@@ -323,6 +334,7 @@ Watchlist Studio is a personal media discovery and tracking app. It helps users 
 
 ## 5. Remaining Next Steps
 
+- Pause feature work and gather real tester analytics and feedback on Circle, audience sharing, and Tonight. Then build 📷 Photo / Screenshot-to-Watchlist.
 - **Known issues.** Pick Tonight can return fewer than two fresh picks when the regional catalog is sparse, titles lack card metadata, or the available titles are already saved or dismissed. TMDB and JustWatch coverage varies by country and service.
 - Verify Tonight on GitHub Pages with cold and cached profiles, all four regions, both deep-link types, and a 500-title Library. Measure warm first-render latency on a phone and deploy the updated Worker for the compressed AI prompt.
 - Verify shared list access and verdict writes with real testers. Observe Firebase Analytics and `errorLogs`.

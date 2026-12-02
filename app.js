@@ -213,11 +213,26 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('profileModal')?.addEventListener('click', event => {
         if (event.target.id === 'profileModal') closeProfileModal();
     });
-    document.getElementById('openSharedListsBtn')?.addEventListener('click', openSharedListsModal);
+    document.getElementById('openSharedListsBtn')?.addEventListener('click', () => openCircleModal('circleSharedListsTab'));
     document.getElementById('closeSharedListsBtn')?.addEventListener('click', closeSharedListsModal);
     document.getElementById('sharedListModal')?.addEventListener('click', event => {
         if (event.target.id === 'sharedListModal') closeSharedListsModal();
     });
+    document.getElementById('sharedListModal')?.addEventListener('keydown', event => {
+        if (event.key === 'Escape') closeSharedListsModal();
+    });
+    document.getElementById('circleTabs')?.addEventListener('click', event => {
+        const tab = event.target.closest('[data-circle-tab]');
+        if (tab) selectCircleTab(tab);
+    });
+    document.getElementById('circleTabs')?.addEventListener('keydown', event => {
+        if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+        const tab = document.querySelector('[data-circle-tab][aria-selected="false"]');
+        event.preventDefault();
+        selectCircleTab(tab);
+        tab.focus();
+    });
+    document.getElementById('friendSearchInput')?.addEventListener('input', scheduleFriendSearch);
     document.getElementById('cancelSharedListActionBtn')?.addEventListener('click', closeSharedListConfirmModal);
     document.getElementById('closeSharedListConfirmBtn')?.addEventListener('click', closeSharedListConfirmModal);
     document.getElementById('confirmSharedListActionBtn')?.addEventListener('click', confirmLeaveOrDeleteSharedList);
@@ -226,11 +241,13 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('joinSharedListBtn')?.addEventListener('click', () => joinSharedList(document.getElementById('joinInviteCodeInput')?.value));
     document.getElementById('copySharedListCodeBtn')?.addEventListener('click', () => copyActiveSharedListValue('code'));
     document.getElementById('copySharedListLinkBtn')?.addEventListener('click', () => copyActiveSharedListValue('link'));
-    document.getElementById('mobileNavSharedBtn')?.addEventListener('click', openSharedListsModal);
+    document.getElementById('mobileNavSharedBtn')?.addEventListener('click', () => openCircleModal());
     ['closeDetailPreviewBtn', 'closeDetailPreviewBackdrop'].forEach(id => document.getElementById(id)?.addEventListener('click', closeDetailPreview));
     document.getElementById('detailPreviewActionBtn')?.addEventListener('click', handleDetailPreviewAction);
     ['closeWatchVerdictBtn', 'closeWatchVerdictBackdrop'].forEach(id => document.getElementById(id)?.addEventListener('click', closeWatchVerdictModal));
     document.getElementById('watchVerdictForm')?.addEventListener('submit', submitWatchVerdict);
+    document.getElementById('skipWatchVerdictBtn')?.addEventListener('click', event => submitWatchVerdict(event, true));
+    document.getElementById('shareWithFriendsToggle')?.addEventListener('change', renderWatchVerdictAudience);
     document.getElementById('watchVerdictModal')?.addEventListener('keydown', event => {
         if (event.key === 'Escape') closeWatchVerdictModal();
     });

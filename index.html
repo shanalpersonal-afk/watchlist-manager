@@ -7,7 +7,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Watchlist">
-    <title>Watchlist Studio v2.24.4</title>
+    <title>Watchlist Studio v2.25.0</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
@@ -91,7 +91,7 @@
                 <button id="navTonightBtn" type="button" onclick="switchView('tonight')" class="rounded-lg px-3 py-2 text-sm font-semibold transition-colors">✨ Tonight</button>
                 <button id="navLibraryBtn" type="button" onclick="switchView('library')" class="rounded-lg px-3 py-2 text-sm font-semibold transition-colors">My Library</button>
                 <button id="navAddBtn" type="button" onclick="switchView('add')" class="rounded-lg px-3 py-2 text-sm font-semibold transition-colors">Add Titles</button>
-                <button id="navSharedBtn" type="button" onclick="openSharedListsModal()" class="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-sky-500/15">Shared</button>
+                <button id="navSharedBtn" type="button" onclick="openCircleModal()" aria-haspopup="dialog" class="relative rounded-lg px-3 py-2 text-sm font-semibold hover:bg-sky-500/15">👥 Circle<span data-friend-request-dot class="hidden absolute right-1 top-1 h-2 w-2 rounded-full bg-rose-500" aria-hidden="true"></span></button>
             </nav>
             <button id="accountMenuBtn" type="button" aria-label="Open account menu" aria-haspopup="dialog" class="h-9 w-9 overflow-hidden rounded-full border border-slate-300 bg-slate-100 dark:border-slate-700 dark:bg-slate-800">
                 <img id="userAvatar" class="h-full w-full object-cover" src="" alt="Account">
@@ -303,9 +303,42 @@
         </div>
 
         <div id="sharedListModal" data-modal-lock class="hidden fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 md:items-center md:p-4" role="dialog" aria-modal="true" aria-labelledby="sharedListTitle">
-            <div class="relative z-10 mt-auto flex max-h-[75vh] w-full min-h-0 flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 md:my-auto md:max-h-[85vh] md:max-w-lg md:rounded-2xl">
-                <div class="shrink-0 px-4 pt-2 md:pt-4"><div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div><div class="flex items-center justify-between"><h2 id="sharedListTitle" class="text-base font-extrabold">👥 Shared Lists</h2><button id="closeSharedListsBtn" type="button" aria-label="Close shared lists" class="w-9 h-9 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></div>
-                <div class="min-h-0 flex-1 overflow-y-auto p-4">
+            <div class="relative z-10 mt-auto flex max-h-[75vh] w-full min-h-0 flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 md:my-auto md:max-w-lg md:rounded-2xl">
+                <div class="shrink-0 px-4 pt-2 md:pt-4">
+                    <div class="mb-2 mx-auto h-1 w-10 rounded-full bg-slate-400/50 md:hidden"></div>
+                    <div class="flex items-center justify-between">
+                        <h2 id="sharedListTitle" class="text-base font-extrabold">Circle</h2>
+                        <button id="closeSharedListsBtn" type="button" aria-label="Close Circle" class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-200"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+                    </div>
+                    <div id="circleTabs" class="mt-2 grid grid-cols-2 gap-2" role="tablist" aria-label="Circle">
+                        <button id="circleFriendsTab" data-circle-tab type="button" role="tab" aria-controls="circleFriendsPanel" aria-selected="true" class="min-h-11 rounded-lg text-sm font-bold aria-selected:bg-sky-100 aria-selected:text-sky-800 dark:aria-selected:bg-sky-950 dark:aria-selected:text-sky-200">👥 Friends</button>
+                        <button id="circleSharedListsTab" data-circle-tab type="button" role="tab" aria-controls="circleSharedListsPanel" aria-selected="false" tabindex="-1" class="min-h-11 rounded-lg text-sm font-bold aria-selected:bg-sky-100 aria-selected:text-sky-800 dark:aria-selected:bg-sky-950 dark:aria-selected:text-sky-200">📋 Shared Lists</button>
+                    </div>
+                </div>
+                <div id="circleFriendsPanel" role="tabpanel" aria-labelledby="circleFriendsTab" class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+                    <div>
+                        <label for="friendSearchInput" class="mb-1 block text-sm font-bold">Find friends</label>
+                        <input id="friendSearchInput" type="search" maxlength="100" autocomplete="off" placeholder="Search by name" class="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-base dark:border-slate-700 dark:bg-slate-950 md:text-sm">
+                        <p id="friendSearchStatus" class="mt-1 text-xs text-slate-500 dark:text-slate-400" role="status"></p>
+                        <ul id="friendSearchResults" class="space-y-1"></ul>
+                    </div>
+                    <p id="friendshipsStatus" class="text-xs text-slate-500 empty:hidden dark:text-slate-400" role="status"></p>
+                    <section>
+                        <h3 class="text-sm font-bold">Pending Requests</h3>
+                        <ul id="incomingFriendRequests" class="mt-1 space-y-1"></ul>
+                        <p id="noIncomingFriendRequests" class="mt-1 text-xs text-slate-500 dark:text-slate-400">No incoming requests.</p>
+                    </section>
+                    <section id="outgoingFriendRequestsSection" class="hidden">
+                        <h3 class="text-sm font-bold">Sent Requests</h3>
+                        <ul id="outgoingFriendRequests" class="mt-1 space-y-1"></ul>
+                    </section>
+                    <section>
+                        <h3 class="text-sm font-bold">My Friends</h3>
+                        <ul id="myFriendsList" class="mt-1 space-y-1"></ul>
+                        <p id="noAcceptedFriends" class="mt-1 text-xs text-slate-500 dark:text-slate-400">No friends yet.</p>
+                    </section>
+                </div>
+                <div id="circleSharedListsPanel" role="tabpanel" aria-labelledby="circleSharedListsTab" class="hidden min-h-0 flex-1 overflow-y-auto p-4">
                 <div class="grid gap-3 sm:grid-cols-2">
                     <form id="createSharedListForm" class="space-y-2 rounded-xl border border-slate-200 dark:border-slate-800 p-3">
                         <label for="newSharedListName" class="block text-xs font-bold">Create Shared List</label>
@@ -339,7 +372,7 @@
 
         <footer class="mt-8 border-t border-slate-200 dark:border-slate-800 pt-3 text-center text-[10px] text-slate-400 dark:text-slate-500">
             <p>Streaming availability powered by TMDB &amp; JustWatch.</p>
-            <p class="mt-1">v2.24.4</p>
+            <p class="mt-1">v2.25.0</p>
             <details class="mx-auto mt-2 max-w-md text-left text-xs text-slate-500 dark:text-slate-400">
                 <summary class="cursor-pointer text-center">📱 How to Install as App</summary>
                 <ul class="mt-2 space-y-1">
@@ -353,7 +386,7 @@
             <button id="mobileNavTonightBtn" type="button" onclick="switchView('tonight')" class="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-xs font-bold"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4L12 2Zm7 13v6m-3-3h6"/></svg> Tonight</button>
             <button id="mobileNavLibraryBtn" type="button" onclick="switchView('library')" class="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-xs font-bold"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="16" rx="1"/><path d="m17 5 4 14"/></svg> Library</button>
             <button id="mobileNavAddBtn" type="button" onclick="switchView('add')" class="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-xs font-bold"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8m-4-4h8"/></svg> Add</button>
-            <button id="mobileNavSharedBtn" type="button" class="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-xs font-bold"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m2-15a3 3 0 0 1 0 6m4 9v-2a4 4 0 0 0-3-3.9"/></svg> Shared</button>
+            <button id="mobileNavSharedBtn" type="button" aria-haspopup="dialog" class="relative flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-xs font-bold"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m2-15a3 3 0 0 1 0 6m4 9v-2a4 4 0 0 0-3-3.9"/></svg> Circle<span data-friend-request-dot class="hidden absolute left-1/2 top-1 ml-2 h-2 w-2 rounded-full bg-rose-500" aria-hidden="true"></span></button>
         </nav>
     </div>
 
@@ -428,11 +461,11 @@
                         <h2 id="watchVerdictTitle" class="text-base font-bold">Mark Watched</h2>
                         <p id="watchVerdictItemTitle" class="truncate text-xs text-slate-500 dark:text-slate-400"></p>
                     </div>
-                    <button id="closeWatchVerdictBtn" type="button" aria-label="Close verdict sheet" class="w-9 h-9 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+                    <button id="closeWatchVerdictBtn" type="button" aria-label="Close verdict sheet" class="w-11 h-11 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
                 </div>
             </div>
             <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-                <fieldset>
+                <fieldset id="watchVerdictMemberFieldset" class="hidden">
                     <legend class="mb-2 text-sm font-bold">Who watched?</legend>
                     <div id="watchVerdictMembers" class="flex flex-wrap gap-2"></div>
                 </fieldset>
@@ -442,10 +475,22 @@
                     <label for="verdictNoteInput" class="sr-only">One-line verdict</label>
                     <input id="verdictNoteInput" type="text" maxlength="120" placeholder="One-line verdict" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-base dark:border-slate-700 dark:bg-slate-950 md:text-sm">
                 </fieldset>
+                <p id="watchVerdictSharedListHint" class="hidden text-xs text-slate-500 dark:text-slate-400">Your rating and note are visible to this shared list’s members.</p>
+                <fieldset id="watchVerdictSharing" class="hidden">
+                    <legend class="sr-only">Friend sharing</legend>
+                    <label class="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-bold">
+                        <input id="shareWithFriendsToggle" type="checkbox" role="switch" aria-controls="watchVerdictAudience" class="h-5 w-5 accent-sky-600 text-base md:text-sm">
+                        Share with Friends?
+                    </label>
+                    <div id="watchVerdictAudience" class="hidden flex flex-wrap gap-2" role="group" aria-label="Share with"></div>
+                </fieldset>
                 <p id="watchVerdictStatus" class="hidden text-xs font-semibold text-rose-600 dark:text-rose-400" role="status"></p>
             </div>
             <div class="shrink-0 border-t border-slate-200 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-800">
-                <button id="saveWatchVerdictBtn" type="submit" class="w-full rounded-xl bg-sky-500 py-3 text-sm font-bold text-white disabled:opacity-60">Save</button>
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="skipWatchVerdictBtn" type="button" class="min-h-11 rounded-xl border border-slate-300 px-2 py-2 text-sm font-bold disabled:opacity-60 dark:border-slate-700">Just Mark Watched</button>
+                    <button id="saveWatchVerdictBtn" type="submit" class="min-h-11 rounded-xl bg-sky-700 px-2 py-2 text-sm font-bold text-white disabled:opacity-60">Save</button>
+                </div>
             </div>
         </form>
     </div>

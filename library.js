@@ -503,7 +503,7 @@ function renderWatchlist() {
                 <div class="mt-4 flex flex-wrap justify-center gap-2">
                     <button type="button" onclick="switchView('tonight')" class="min-h-11 rounded-lg bg-sky-600 px-4 py-2 text-sm font-bold text-white hover:bg-sky-700">✨ Go to Tonight</button>
                     <button type="button" onclick="switchView('add')" class="min-h-11 rounded-lg border border-sky-300 px-4 py-2 text-sm font-bold dark:border-sky-800">Add Titles</button>
-                    <button type="button" onclick="openSharedListsModal()" class="min-h-11 rounded-lg border border-sky-300 px-4 py-2 text-sm font-bold dark:border-sky-800">Join Shared List</button>
+                    <button type="button" onclick="openCircleModal('circleSharedListsTab')" class="min-h-11 rounded-lg border border-sky-300 px-4 py-2 text-sm font-bold dark:border-sky-800">Join Shared List</button>
                 </div>
             </div>`;
         updateBatchActionUI();
@@ -650,7 +650,7 @@ function renderGroupCards(parentContainer, items) {
         watched.className = isWatched ? 'truncate font-semibold text-amber-600' : 'truncate font-semibold text-emerald-600';
         watched.textContent = isWatched ? '↩️ Unwatch' : '✓ Watched';
         watched.addEventListener('click', async () => {
-            if (activeListId !== 'personal' && !isWatched) {
+            if (!isWatched) {
                 openWatchVerdictModal(item);
                 return;
             }
