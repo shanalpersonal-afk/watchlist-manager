@@ -598,14 +598,15 @@ async function submitWatchVerdict(event, skipReview = false) {
         const memberIds = [...verdict.memberIds];
         if (skipReview && !memberIds.length) memberIds.push(currentUser.uid);
         const share = !skipReview && document.getElementById('shareWithFriendsToggle').checked;
+        const shareScope = verdict.allFriends ? 'all_friends' : 'selected';
         const audience = share ? [...(verdict.allFriends ? acceptedFriendUids : verdict.selectedFriendUids)] : [];
         if (share && !audience.length) throw new Error('Select at least one friend to share with.');
         if (share && verdict.listId && !verdict.memberIds.has(currentUser.uid)) throw new Error('Select yourself as a watcher to share this title.');
         const note = document.getElementById('verdictNoteInput').value;
         if (verdict.docId) {
-            await saveWatchVerdict(verdict.docId, memberIds, verdict.stars, note, audience, skipReview);
+            await saveWatchVerdict(verdict.docId, memberIds, verdict.stars, note, audience, skipReview, shareScope);
         } else {
-            await saveNewWatchedTitle(verdict.item, memberIds, verdict.stars, note, audience, skipReview);
+            await saveNewWatchedTitle(verdict.item, memberIds, verdict.stars, note, audience, skipReview, shareScope);
         }
         if (currentUser?.uid === verdict.uid && activeListId === verdict.scope &&
             memberIds.includes(verdict.uid)) advanceTonightAfterWatched(verdict.item);

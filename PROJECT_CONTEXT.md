@@ -1,6 +1,13 @@
 # Project Context: Watchlist Studio
 
-**Current version and status.** PlayNext v2.25.3 is implemented in the browser source. Live GitHub Pages verification and confirmation of deployed Firestore rules are pending.
+**Current version and status.** PlayNext v2.25.4 is implemented in the browser source. Live GitHub Pages verification and confirmation of deployed Firestore rules are pending.
+
+### v2.25.4 Share recent All Friends picks with new friends
+
+- `publishFriendPick()` records `shareScope` as `all_friends` or `selected` from the verdict sheet.
+- `backfillAllFriendsPicks()` runs after accepting a friendship and when the friendship listener loads accepted friends. It queries the signed-in user's picks by sender and extends the audience of every pick tagged `all_friends` in Firestore batches of up to 500 writes. Selected and untagged picks keep their original audiences.
+- **Loved by Your Circle** shows newest entries first, using the pick's original `createdAt` or the Shared List review's `watchedAt`.
+- **Next steps.** Pause feature work and gather real tester analytics on PlayNext.
 
 ### v2.25.3 Friendship request permissions fix
 
