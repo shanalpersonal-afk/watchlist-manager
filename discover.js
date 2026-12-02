@@ -1,6 +1,18 @@
 // Discover feeds, taste wizard screens, and AI recommendation results.
 
 let aiPicksCache = new Map();
+let savingTasteOnboarding = false;
+
+function isTasteSeedMovie(candidate) {
+    const id = candidate.tmdbId ?? candidate.id;
+    const type = candidate.mediaType || candidate.type;
+    return id != null && userProfile.tasteSeedMovies.some(seed =>
+        String(seed.tmdbId ?? seed.id) === String(id) && (!type || type === seed.mediaType));
+}
+
+function isRecommendationInWatchlist(candidate, items) {
+    return isTasteSeedMovie(candidate) || isAlreadyInWatchlist(candidate, items);
+}
 
 function applyDiscoverPreset(preset) {
     ['genre', 'language', 'platform'].forEach(name => setMultiFilterValues('trending', name, []));
@@ -87,7 +99,7 @@ async function loadAIPicksRecommendations(forceRefresh = false) {
     const signature = `${currentUser?.uid}|${JSON.stringify(payload)}`;
     if (forceRefresh) aiPicksCache.clear();
     if (!forceRefresh && aiPicksCache.has(signature)) {
-        const cached = aiPicksCache.get(signature).filter(candidate => !isAlreadyInWatchlist(candidate) && !userProfile.dismissedIds.includes(String(candidate.id)));
+        const cached = aiPicksCache.get(signature).filter(candidate => !isRecommendationInWatchlist(candidate) && !userProfile.dismissedIds.includes(String(candidate.id)));
         renderTrendingShelf(cached.map(candidate => ({ ...candidate })), false);
         return;
     }
@@ -96,7 +108,7 @@ async function loadAIPicksRecommendations(forceRefresh = false) {
     try {
         const results = await requestTasteRecommendations(payload);
         if (requestToken !== trendingLoadToken) return;
-        const candidates = results.filter(candidate => !isAlreadyInWatchlist(candidate) && !userProfile.dismissedIds.includes(String(candidate.id)));
+        const candidates = results.filter(candidate => !isRecommendationInWatchlist(candidate) && !userProfile.dismissedIds.includes(String(candidate.id)));
         if (!candidates.length) throw new Error('AI titles could not be matched in TMDB.');
         renderTrendingShelf(candidates);
         document.getElementById('loadMoreTrendingBtn')?.classList.add('hidden');
@@ -352,7 +364,7 @@ function renderTasteTitleGrid(items) {
         button.appendChild(label);
         button.addEventListener('click', () => {
             if (tasteSelectedSeeds.has(key)) tasteSelectedSeeds.delete(key);
-            else tasteSelectedSeeds.set(key, { id: item.id, mediaType: item.mediaType, title: item.title, poster: item.poster || null });
+            else tasteSelectedSeeds.set(key, item);
             renderTasteTitleGrid(items);
             updateTasteSaveButton();
         });
@@ -369,22 +381,44 @@ function updateTasteSaveButton() {
 }
 
 async function saveTasteOnboarding() {
-    if (!currentUser) return;
-    userProfile.languages = [...tasteSelectedLanguages];
-    userProfile.genres = [...tasteSelectedGenres];
-    userProfile.tasteSeedMovies = [...tasteSelectedSeeds.values()].slice(0, 20);
-    userProfile.hasCompletedTasteOnboarding = true;
-    trackEvent('taste_wizard_completed');
-    try { localStorage.setItem(`watchlist_taste_done_${currentUser.uid}`, 'true'); } catch (error) { /* Keep completion in the profile. */ }
-    await persistUserProfileSilently();
-    hideModal('tasteOnboardingModal');
-    applyProfileDefaultsToDiscover();
-    switchView('tonight');
-    showToast('Taste profile saved. Your picks are ready.', 'success');
+    const uid = currentUser?.uid;
+    if (!uid || userProfileUid !== uid || savingTasteOnboarding) return;
+    const languages = [...tasteSelectedLanguages];
+    const genres = [...tasteSelectedGenres];
+    const seeds = [...tasteSelectedSeeds.values()];
+    const button = document.getElementById('saveTasteProfileBtn');
+    savingTasteOnboarding = true;
+    if (button) button.disabled = true;
+
+    try {
+        await saveTasteSeedsAsWatched(seeds);
+        if (currentUser?.uid !== uid) return;
+        userProfile.languages = languages;
+        userProfile.genres = genres;
+        userProfile.tasteSeedMovies = seeds;
+        userProfile.hasCompletedTasteOnboarding = true;
+        trackEvent('taste_wizard_completed');
+        try { localStorage.setItem(`watchlist_taste_done_${uid}`, 'true'); } catch (error) { /* Keep completion in the profile. */ }
+        await persistUserProfileSilently();
+        if (currentUser?.uid !== uid) return;
+        hideModal('tasteOnboardingModal');
+        applyProfileDefaultsToDiscover();
+        resetTrendingDiscover();
+        switchView('tonight');
+        showToast('Taste profile saved. Your picks are ready.', 'success');
+    } catch (error) {
+        if (currentUser?.uid === uid) {
+            logAppError('taste_wizard_save', error);
+            showToast('Could not save your Taste Wizard picks. Try again.', 'error');
+        }
+    } finally {
+        savingTasteOnboarding = false;
+        if (button) button.disabled = false;
+    }
 }
 
 async function completeTasteOnboarding() {
-    if (!currentUser) return;
+    if (!currentUser || savingTasteOnboarding) return;
     userProfile.hasCompletedTasteOnboarding = true;
     try { localStorage.setItem(`watchlist_taste_done_${currentUser.uid}`, 'true'); } catch (error) { /* Keep completion in the profile. */ }
     await persistUserProfileSilently();
@@ -466,7 +500,7 @@ async function loadPersonalizedRecommendations() {
         if (requestToken !== trendingLoadToken) return;
         const merged = results.flatMap(result => result.status === 'fulfilled' ? result.value : []);
         const unique = [...new Map(merged.map(candidate => [`${candidate.mediaType}:${candidate.id}`, candidate])).values()]
-            .filter(candidate => !isAlreadyInWatchlist(candidate) && !userProfile.dismissedIds.includes(String(candidate.id)))
+            .filter(candidate => !isRecommendationInWatchlist(candidate) && !userProfile.dismissedIds.includes(String(candidate.id)))
             .slice(0, 12);
         renderTrendingShelf(unique);
         document.getElementById('loadMoreTrendingBtn')?.classList.add('hidden');
@@ -508,7 +542,7 @@ async function loadTrendingDiscover() {
         if (button) button.disabled = false;
         if (loadMoreButton) loadMoreButton.disabled = false;
         const cachedCandidates = trendingCache.get(cacheKey).filter(candidate =>
-            !isAlreadyInWatchlist(candidate) && !profile.dismissedIds.includes(String(candidate.id)) && (!append || !displayedTrendingIds.has(String(candidate.id)))
+            !isRecommendationInWatchlist(candidate) && !profile.dismissedIds.includes(String(candidate.id)) && (!append || !displayedTrendingIds.has(String(candidate.id)))
         );
         renderTrendingShelf(cachedCandidates, append);
         cachedCandidates.filter(candidate => !candidate.platform).forEach(candidate => {
@@ -628,7 +662,7 @@ async function loadTrendingDiscover() {
                     while (queue.length && candidates.length < 12) {
                         const candidate = queue.shift();
                         const id = String(candidate.id);
-                        if (seenIds.has(id) || displayedTrendingIds.has(id) || isAlreadyInWatchlist(candidate) || profile.dismissedIds.includes(id)) continue;
+                        if (seenIds.has(id) || displayedTrendingIds.has(id) || isRecommendationInWatchlist(candidate) || profile.dismissedIds.includes(id)) continue;
                         seenIds.add(id);
                         candidates.push(candidate);
                         break;
@@ -638,7 +672,7 @@ async function loadTrendingDiscover() {
         } else {
             candidates = sortCandidates(resultSets.flatMap(resultSet => resultSet.candidates));
             candidates = [...new Map(candidates.map(candidate => [`${candidate.mediaType}:${candidate.id}`, candidate])).values()];
-            candidates = candidates.filter(candidate => !displayedTrendingIds.has(String(candidate.id)) && !isAlreadyInWatchlist(candidate) && !profile.dismissedIds.includes(String(candidate.id))).slice(0, 12);
+            candidates = candidates.filter(candidate => !displayedTrendingIds.has(String(candidate.id)) && !isRecommendationInWatchlist(candidate) && !profile.dismissedIds.includes(String(candidate.id))).slice(0, 12);
         }
 
         trendingCache.set(cacheKey, candidates);
@@ -922,7 +956,7 @@ function getTonightReadyPicks() {
     const region = getActiveRegion();
     const myOtts = useTonightMyOtts();
     const subscriptions = getUserSubscriptions();
-    return currentWatchlistItems.filter(item => !isItemWatchedForCurrentUser(item)).flatMap(item => {
+    return currentWatchlistItems.filter(item => !isItemWatchedForCurrentUser(item) && !isTasteSeedMovie(item)).flatMap(item => {
         const key = getTonightTitleKey(item);
         const availability = tonightSavedAvailability.get(`${region}:${key}`);
         const local = { ...item, ...availability };
@@ -953,7 +987,7 @@ function getTonightFreshPicks(cache) {
     for (let index = 0; index < Math.max(...ranked.map(items => items.length)); index += 1) {
         for (const items of ranked) {
             const item = items[index];
-            if (!item || dismissed.has(String(item.id)) || isAlreadyInWatchlist(item)) continue;
+            if (!item || dismissed.has(String(item.id)) || isRecommendationInWatchlist(item)) continue;
             const key = getTonightTitleKey(item);
             if (seen.has(key)) continue;
             seen.add(key);
@@ -1434,7 +1468,7 @@ function loadTonightSituationPicks(cache, visibleCount, force) {
     const cachedKeys = new Set(cachedPicks.map(getTonightTitleKey));
     const isExcluded = item => {
         const activeLibrary = currentUser?.uid === uid && activeListId === listId ? currentWatchlistItems : library;
-        return dismissed.has(String(item.id)) || isAlreadyInWatchlist(item, activeLibrary) ||
+        return dismissed.has(String(item.id)) || isRecommendationInWatchlist(item, activeLibrary) ||
             (!force && cachedKeys.has(getTonightTitleKey(item)));
     };
     const page = hasCurrentEntry ? entry.page + 1 : 1;
@@ -1460,7 +1494,7 @@ function updateTonightHome(force = false) {
     const region = getActiveRegion();
     const library = currentWatchlistItems;
     const dismissed = new Set(userProfile.dismissedIds);
-    const isExcluded = item => dismissed.has(String(item.id)) || isAlreadyInWatchlist(item, library);
+    const isExcluded = item => dismissed.has(String(item.id)) || isRecommendationInWatchlist(item, library);
     syncTonightListListeners();
 
     const preferences = { genres: userProfile.genres, languages: userProfile.languages };

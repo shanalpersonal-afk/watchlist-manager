@@ -157,7 +157,7 @@ function normalizeUserProfile(profile) {
             })) : [],
         hasCompletedTour: source.hasCompletedTour === true,
         hasCompletedTasteOnboarding: source.hasCompletedTasteOnboarding === true,
-        tasteSeedMovies: Array.isArray(source.tasteSeedMovies) ? source.tasteSeedMovies.filter(seed => seed && seed.id && (seed.mediaType === 'movie' || seed.mediaType === 'tv')).map(seed => ({ id: seed.id, mediaType: seed.mediaType, title: String(seed.title || ''), poster: seed.poster || null })).slice(0, 20) : []
+        tasteSeedMovies: Array.isArray(source.tasteSeedMovies) ? source.tasteSeedMovies.filter(seed => seed && seed.id && (seed.mediaType === 'movie' || seed.mediaType === 'tv')).map(seed => ({ id: seed.id, mediaType: seed.mediaType, title: String(seed.title || ''), poster: seed.poster || null })) : []
     };
 }
 
@@ -1030,7 +1030,7 @@ function getTonightCirclePicks() {
             freePlatforms: Array.isArray(pick.freePlatforms) ? pick.freePlatforms : [],
             platformRegion: null
         });
-        if (dismissed.has(String(candidate.id)) || isAlreadyInWatchlist(candidate, library)) return [];
+        if (dismissed.has(String(candidate.id)) || isRecommendationInWatchlist(candidate, library)) return [];
         const review = { name: pick.fromName, stars: pick.stars, note: pick.note, watchedAt: pick.createdAt };
         return [{ item: candidate, candidate, review, fromUid: pick.fromUid, createdAt: pick.createdAt }];
     });
@@ -1038,7 +1038,7 @@ function getTonightCirclePicks() {
     return [...recent, ...friendPicks].sort((a, b) => b.createdAt - a.createdAt)
         .filter(({ candidate }) => {
             const keys = getHeroTitleKeys(candidate);
-            if (keys.some(key => seen.has(key)) || isAlreadyInWatchlist(candidate, watched)) return false;
+            if (keys.some(key => seen.has(key)) || isRecommendationInWatchlist(candidate, watched)) return false;
             keys.forEach(key => seen.add(key));
             return true;
         }).slice(0, 16);
@@ -1133,6 +1133,35 @@ async function saveCandidateToWatchlist(candidate, button = null) {
         throw error;
     } finally {
         pendingWatchlistTitleSaves.delete(saveKey);
+    }
+}
+
+async function saveTasteSeedsAsWatched(tasteSeedMovies) {
+    if (!tasteSeedMovies.length) return;
+    const user = currentUser;
+    if (!user || !db) throw new Error('Please sign in before saving watched titles.');
+
+    // Read the personal list directly even when a Shared List is open.
+    const watchlist = db.collection('watchlist');
+    const snapshot = await watchlist.where('userId', '==', user.uid).get({ source: 'server' });
+    const existingKeys = new Set(readWatchlistSnapshot(snapshot, 'personal').flatMap(getHeroTitleKeys));
+    const newSeeds = tasteSeedMovies.filter(seed => {
+        const keys = getHeroTitleKeys(seed);
+        if (keys.some(key => existingKeys.has(key))) return false;
+        keys.forEach(key => existingKeys.add(key));
+        return true;
+    });
+
+    // Write only personal watchlist documents. A retry checks for existing titles again.
+    const watchedAt = Date.now();
+    for (let offset = 0; offset < newSeeds.length; offset += 500) {
+        if (currentUser?.uid !== user.uid) throw new Error('Your sign-in changed. Please try again.');
+        const batch = db.batch();
+        for (const seed of newSeeds.slice(offset, offset + 500)) {
+            const title = buildWatchlistTitle(seed, { platform: '', platforms: [], freePlatforms: [] }, user, 'personal');
+            batch.set(watchlist.doc(), { ...title, watched: true, watchedAt });
+        }
+        await batch.commit();
     }
 }
 

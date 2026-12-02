@@ -1,6 +1,12 @@
 # Project Context: Watchlist Studio
 
-**Current version and status.** PlayNext v2.25.4 is implemented in the browser source. Live GitHub Pages verification and confirmation of deployed Firestore rules are pending.
+**Current version and status.** PlayNext v2.25.5 is implemented in the browser source. Live GitHub Pages verification and confirmation of deployed Firestore rules are pending.
+
+### v2.25.5 Mark Taste Wizard picks as private watched titles
+
+- `saveTasteSeedsAsWatched()` in `store.js` checks the user's personal watchlist for duplicates and batch-writes new Taste Wizard picks with `watched: true`, including when a Shared List is active. These writes go exclusively to the personal watchlist and skip `friendPicks`.
+- Tonight and Discover, including Because You Watched, exclude titles that match the saved Taste Wizard seed IDs.
+- **Next steps.** Pause feature work and gather real tester analytics on PlayNext, then build 📷 Photo / Screenshot-to-Watchlist.
 
 ### v2.25.4 Share recent All Friends picks with new friends
 
@@ -352,7 +358,7 @@ Watchlist Studio is a personal media discovery and tracking app. It helps users 
 ### Key functions by file
 
 - API: `buildTMDBUrl`, `searchTMDBCandidates`, `fetchTMDBDetails`, `fetchTMDBTrailerUrl`, `fetchTMDBTitleById`, `getActiveRegion`, `fetchWatchProviderMap`, `fetchCandidatePlatforms`.
-- Store: `initializeAuthStateListener`, `setupFirebaseListener`, `loadUserProfile`, `saveUserProfile`, `saveCandidateToWatchlist`, `joinSharedList`, `trackEvent`, `logAppError`, `openIncomingAddPreview`.
+- Store: `initializeAuthStateListener`, `setupFirebaseListener`, `loadUserProfile`, `saveUserProfile`, `saveCandidateToWatchlist`, `saveTasteSeedsAsWatched`, `joinSharedList`, `trackEvent`, `logAppError`, `openIncomingAddPreview`.
 - Discover: `loadTrendingDiscover`, `loadPersonalizedRecommendations`, `loadAIPicksRecommendations`, `openTasteOnboardingModal`, `loadTastePairPage`, `resetTrendingDiscover`.
 - Tour: `startWatchlistTour`, `showWatchlistTourStep`, `endWatchlistTour`, `APP_UPDATES`, `getRecentUpdates`, `openWhatsNewModal`.
 - UI and library: `switchView`, `showToast`, `openDetailPreview`, `shareActivePreview`, `surpriseMe`, `getFilteredLibraryItems`, `populateFilterDropdowns`, `renderWatchlist`, `renderGroupedCards`, `renderGroupCards`, `bulkUploadItems`.
