@@ -53,6 +53,11 @@ function startWatchlistTour() {
     showWatchlistTourStep();
 }
 
+function getWatchlistTourTarget(step) {
+    const isMobile = step.mobileSelector && !window.matchMedia('(min-width: 768px)').matches;
+    return document.querySelector(isMobile ? step.mobileSelector : step.selector);
+}
+
 function showWatchlistTourStep() {
     const step = WATCHLIST_TOUR_STEPS[activeTourStep];
     const tooltip = document.getElementById('tourTooltip');
@@ -61,13 +66,9 @@ function showWatchlistTourStep() {
     if (tourTarget && tourOriginalStyles) {
         Object.assign(tourTarget.style, tourOriginalStyles);
     }
-    tourTarget = document.querySelector(step.selector);
+    if (step.view && step.view !== currentViewName) switchView(step.view);
+    tourTarget = getWatchlistTourTarget(step);
     if (!tourTarget) return advanceWatchlistTour();
-
-    const targetView = tourTarget.closest('#tonightView, #libraryView, #addView');
-    if (tourTarget.id === 'navLibraryBtn') switchView('library');
-    else if (tourTarget.id === 'navAddBtn') switchView('add');
-    else if (targetView) switchView(targetView.id.replace('View', ''));
 
     tourOriginalStyles = {
         outline: tourTarget.style.outline,
@@ -80,13 +81,6 @@ function showWatchlistTourStep() {
     if (getComputedStyle(tourTarget).position === 'static') tourTarget.style.position = 'relative';
     tourTarget.style.zIndex = '40';
 
-    const filterDrawer = document.getElementById('filterDrawer');
-    if ((step.selector === '#filterDrawer' || tourTarget.id === 'groupByOptions') && filterDrawer?.classList.contains('hidden')) {
-        tourOpenedFilterDrawer = true;
-        filterDrawer.classList.remove('hidden');
-        filterDrawer.classList.add('flex');
-    }
-
     document.getElementById('tourStepCount').textContent = `Step ${activeTourStep + 1} of ${WATCHLIST_TOUR_STEPS.length}`;
     document.getElementById('tourTitle').textContent = step.title;
     document.getElementById('tourDescription').textContent = step.description;
@@ -94,9 +88,11 @@ function showWatchlistTourStep() {
     nextButton.textContent = activeTourStep === WATCHLIST_TOUR_STEPS.length - 1 ? 'Finish' : 'Next';
     tooltip.classList.remove('hidden');
 
-    const scrollTarget = tourTarget.id === 'tonightView' ? tourTarget.firstElementChild : tourTarget;
-    scrollTarget.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-    window.setTimeout(positionTourTooltip, 350);
+    if (!step.mobileSelector) {
+        tourTarget.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+        window.setTimeout(positionTourTooltip, 350);
+    }
+    positionTourTooltip();
 }
 
 function positionTourTooltip() {
@@ -104,8 +100,9 @@ function positionTourTooltip() {
     const tooltip = document.getElementById('tourTooltip');
     if (!tooltip || tooltip.classList.contains('hidden')) return;
 
-    const anchor = tourTarget.id === 'tonightView' ? tourTarget.firstElementChild : tourTarget;
-    const targetRect = anchor.getBoundingClientRect();
+    const step = WATCHLIST_TOUR_STEPS[activeTourStep];
+    if (step.mobileSelector && getWatchlistTourTarget(step) !== tourTarget) return showWatchlistTourStep();
+    const targetRect = tourTarget.getBoundingClientRect();
     const tooltipRect = tooltip.getBoundingClientRect();
     const margin = 12;
     const left = Math.max(margin, Math.min(targetRect.left, window.innerWidth - tooltipRect.width - margin));
@@ -136,20 +133,11 @@ async function endWatchlistTour(markCompleted = true, wasSkipped = false) {
         tooltip.style.left = '';
         tooltip.style.top = '';
     }
-    if (tourOpenedBulkPanel) {
-        document.getElementById('bulkUploadModal')?.classList.add('hidden');
-    }
-    if (tourOpenedFilterDrawer) {
-        const drawer = document.getElementById('filterDrawer');
-        drawer?.classList.add('hidden');
-    }
     if (tourStartingView) switchView(tourStartingView);
 
     activeTourStep = -1;
     tourTarget = null;
     tourOriginalStyles = null;
-    tourOpenedBulkPanel = false;
-    tourOpenedFilterDrawer = false;
     tourStartingView = null;
     if (markCompleted) trackEvent(wasSkipped ? 'tour_skipped' : 'tour_completed');
     if (markCompleted && currentUser && userProfileUid === currentUser.uid) {
@@ -163,6 +151,7 @@ async function endWatchlistTour(markCompleted = true, wasSkipped = false) {
 }
 
 const APP_UPDATES = [
+    { version: 'v2.24.4', date: '2026-12-02', title: 'Know what to watch tonight', items: ['Next Pick draws from friend favorites, your watchlist, and fresh picks without repeating a title.', 'The guided tour helps you pick something to watch, import titles, and share lists.'] },
     { version: 'v2.24.1', date: '2026-12-02', title: 'More fresh picks on Tonight', items: ['Choose a time slot and combine it with Family Safe or My OTTs.', 'Tonight searches more of your regional streaming catalog when fresh picks run low.'] },
     { version: 'v2.24.0', date: '2026-12-02', title: 'Tonight', items: ['Open Tonight for a pick from your list or a fresh recommendation.', 'Match picks to your plans and streaming subscriptions.', 'See recent four- and five-star recommendations from friends across your shared lists.'] },
     { version: 'v2.23.0', date: '2026-12-02', title: '4-Friend Watch Circle', items: ['Mark who watched a shared title and leave an optional star rating and one-line verdict.', 'See recent friend activity and read Friends’ Takes in title previews.', 'The Library uses an offline cache, streaming lookups are cached, and posters load as you scroll.'] },
@@ -184,9 +173,8 @@ const APP_UPDATES = [
 ];
 
 const WATCHLIST_TOUR_STEPS = [
-    { selector: '#tonightView', title: 'What to Watch Tonight', description: 'Choose a time slot, then turn on Family Safe or My OTTs as needed. Tap a poster to see more.' },
-    { selector: '#activeListSelect', title: 'Your Lists', description: 'Switch between your private list and shared watchlists.' },
-    { selector: '#toggleFilterDrawerBtn', title: 'Library Filters', description: 'Find titles by platform, type, genre, or language.' },
-    { selector: '#candidateSearchInput', title: 'Find a Title', description: 'Search for a movie or show, then add it to your list.' },
-    { selector: '#accountMenuBtn', title: 'Your Account', description: 'Manage your profile, theme, tour, and sign-in.' }
+    { selector: '#tonightSituations', view: 'tonight', title: 'How much time do you have?', description: 'Tap 30m, ~2h, or Family Safe to match your mood right now.' },
+    { selector: '#tonightHero', view: 'tonight', title: 'Your Tonight Spotlight', description: 'Blends your saved list, friend favorites, and fresh picks—tap Next Pick anytime.' },
+    { selector: '#navAddBtn', mobileSelector: '#mobileNavAddBtn', view: 'add', title: 'Capture Reels & lists in 1 tap', description: 'Search any title or paste messy Instagram/WhatsApp lists.' },
+    { selector: '#navSharedBtn', mobileSelector: '#mobileNavSharedBtn', title: 'Your 4-Friend Watch Circle', description: 'Share a private list to see what friends watched and loved.' }
 ];

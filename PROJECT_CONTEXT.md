@@ -1,6 +1,15 @@
 # Project Context: Watchlist Studio
 
-**Current version and status.** v2.24.1 is implemented in the browser source. Live GitHub Pages verification of the controls and regional results is pending.
+**Current version and status.** v2.24.4 is implemented in the browser source. Live GitHub Pages and Firebase Analytics verification are pending.
+
+### v2.24.4 Weighted Tonight Spotlight
+
+- The Hero draws without replacement from Circle, Watchlist, and Fresh at weights of 1.0, 0.8, and 0.5. An eligible Circle title takes one of the first two slots. Watchlist pools of up to three titles cannot take consecutive slots. When a participating trusted source runs out, Fresh fills the remaining slots while available. Next Pick stops at the end of the deck.
+- Circle scores five-star reviews ahead of four-star reviews, with recency as the tiebreaker. Watchlist favors titles on subscribed OTTs, then recent additions. Fresh favors preferred languages and genres and TMDB ratings of 7.0 or higher. Watchlist and Fresh use small random tiebreakers.
+- Hero Trailer, Watched, and Add clicks log `hero_converted` with the source and action.
+- The splash, four-step guided tour, taste setup, Library empty state, and README use the new “Know what to watch tonight” positioning. The guided tour highlights the visible Add and Shared controls on each screen size.
+- `discover.js` adds `scoreHeroCandidates()`, `buildTonightHeroPool()`, `getTonightHeroDeck()`, `getTonightCircleHeroPicks()`, and `resetTonightHeroDeck()` and updates `renderTonightHero()` and `renderTonightHome()`. `store.js` adds `compareTonightCircleReviews()` and applies it in `getTonightCirclePicks()`. `tour.js` adds `getWatchlistTourTarget()` and updates `WATCHLIST_TOUR_STEPS` and `APP_UPDATES`. `library.js` updates the empty state in `renderWatchlist()`.
+- **Next roadmap item.** 📷 Photo / Screenshot-to-Watchlist (“Shazam for TV & Reels”). Identify a title from a photo or screenshot and preview it before adding.
 
 ### v2.24.1 Tonight controls and Fresh Picks
 

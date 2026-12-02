@@ -33,7 +33,7 @@ function logAppError(source, error) {
         db.collection('errorLogs').add({
             message,
             source: String(source || 'unknown'),
-            version: 'v2.24.0',
+            version: 'v2.24.4',
             userAgent: navigator.userAgent,
             uid: currentUser.uid,
             timestamp: firebase.firestore.FieldValue.serverTimestamp()
@@ -677,6 +677,10 @@ function readWatchlistSnapshot(snapshot, listId) {
         .filter(item => listId !== 'personal' || !item.listId);
 }
 
+function compareTonightCircleReviews(a, b) {
+    return b.stars - a.stars || b.watchedAt - a.watchedAt;
+}
+
 function getTonightCirclePicks() {
     const shared = userSharedLists.flatMap(list => (list.id === activeListId ? currentWatchlistItems : tonightSharedItems.get(list.id) || [])
         .map(item => ({ item, list })));
@@ -693,9 +697,9 @@ function getTonightCirclePicks() {
         if (dismissed.has(String(candidate.id))) return [];
         const review = getFriendReviews(item, list)
             .filter(review => review.stars >= 4 && review.stars <= 5 && review.watchedAt >= cutoff)
-            .sort((a, b) => b.watchedAt - a.watchedAt)[0];
+            .sort(compareTonightCircleReviews)[0];
         return review ? [{ item, list, review, candidate }] : [];
-    }).sort((a, b) => b.review.watchedAt - a.review.watchedAt);
+    }).sort((a, b) => compareTonightCircleReviews(a.review, b.review));
     const seen = new Set();
     return recent.filter(({ candidate }) => {
         const key = getTonightTitleKey(candidate);

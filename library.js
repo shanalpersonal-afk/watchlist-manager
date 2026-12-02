@@ -499,9 +499,12 @@ function renderWatchlist() {
     if (currentWatchlistItems.length === 0) {
         container.innerHTML = `
             <div class="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-6 py-12 text-center">
-                <p class="text-lg font-bold text-slate-800 dark:text-slate-100">Your library is ready for its first title.</p>
-                <p class="mt-2 text-sm text-slate-500 dark:text-slate-400">Search for a movie or show and add it to your watchlist.</p>
-                <button type="button" onclick="switchView('add')" class="mt-4 rounded-lg bg-sky-500 px-4 py-2 text-sm font-bold text-white hover:bg-sky-600">Find a title</button>
+                <p class="text-lg font-bold text-slate-800 dark:text-slate-100">Nothing saved yet — check ✨ Tonight for instant picks, or add titles.</p>
+                <div class="mt-4 flex flex-wrap justify-center gap-2">
+                    <button type="button" onclick="switchView('tonight')" class="min-h-11 rounded-lg bg-sky-600 px-4 py-2 text-sm font-bold text-white hover:bg-sky-700">✨ Go to Tonight</button>
+                    <button type="button" onclick="switchView('add')" class="min-h-11 rounded-lg border border-sky-300 px-4 py-2 text-sm font-bold dark:border-sky-800">Add Titles</button>
+                    <button type="button" onclick="openSharedListsModal()" class="min-h-11 rounded-lg border border-sky-300 px-4 py-2 text-sm font-bold dark:border-sky-800">Join Shared List</button>
+                </div>
             </div>`;
         updateBatchActionUI();
         return;

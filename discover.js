@@ -788,7 +788,12 @@ const TONIGHT_BINGE_TV_GENRES = [18, 9648, 80, 10765, 10759];
 let tonightTimeSlot = 'all';
 let tonightFamilySafe = false;
 let tonightMyOtts = null;
-let tonightHeroIndex = 0;
+const TONIGHT_HERO_TRUST_WEIGHTS = { circle: 1, watchlist: 0.8, fresh: 0.5 };
+let tonightHeroDeck = [];
+let tonightHeroDeckSignature = '';
+let tonightHeroListId = null;
+const tonightHeroSeen = new Set();
+const tonightHeroSeenSources = new Set();
 let tonightHomeCache = null;
 const tonightSavedAvailability = new Map();
 const tonightRowSignatures = new Map();
@@ -809,7 +814,7 @@ function initTonightHome() {
         else if (chip.id === 'tonightFamilyToggle') tonightFamilySafe = !tonightFamilySafe;
         else if (chip.dataset.timeSlot) tonightTimeSlot = chip.dataset.timeSlot;
         else return;
-        tonightHeroIndex = 0;
+        resetTonightHeroDeck();
         updateTonightHome();
     });
     document.getElementById('tonightRefreshBtn').addEventListener('click', () => updateTonightHome(true));
@@ -819,7 +824,7 @@ function resetTonightHome() {
     tonightTimeSlot = 'all';
     tonightFamilySafe = false;
     tonightMyOtts = null;
-    tonightHeroIndex = 0;
+    resetTonightHeroDeck();
     tonightHomeCache = null;
     tonightSavedAvailability.clear();
     tonightRowSignatures.clear();
@@ -882,7 +887,7 @@ function getTonightCache() {
             failed: new Set(),
             attemptedFallbacks: new Set()
         };
-        tonightHeroIndex = 0;
+        resetTonightHeroDeck();
     }
     return tonightHomeCache;
 }
@@ -903,6 +908,16 @@ function getTonightPreferenceKey() {
     ]);
 }
 
+function getTonightStreamingOptions(item) {
+    return {
+        ...item,
+        platforms: Array.isArray(item.platforms) ? item.platforms
+            : item.platform && !/^Not Streaming|^(?:🆓 )?Free:/.test(item.platform) ? [item.platform] : [],
+        freePlatforms: Array.isArray(item.freePlatforms) ? item.freePlatforms
+            : /^(?:🆓 )?Free:/.test(item.platform || '') ? [item.platform] : []
+    };
+}
+
 function getTonightReadyPicks() {
     const region = getActiveRegion();
     const myOtts = useTonightMyOtts();
@@ -914,13 +929,7 @@ function getTonightReadyPicks() {
         const score = scoreTonightSituation(local, tonightTimeSlot, tonightFamilySafe);
         if (!score) return [];
         const inRegion = getItemPlatformRegion(local) === region;
-        const streamable = inRegion && isCandidateStreamableForUser({
-            ...local,
-            platforms: Array.isArray(local.platforms) ? local.platforms
-                : local.platform && !/^Not Streaming|^(?:🆓 )?Free:/.test(local.platform) ? [local.platform] : [],
-            freePlatforms: Array.isArray(local.freePlatforms) ? local.freePlatforms
-                : /^(?:🆓 )?Free:/.test(local.platform || '') ? [local.platform] : []
-        }, subscriptions);
+        const streamable = inRegion && isCandidateStreamableForUser(getTonightStreamingOptions(local), subscriptions);
         if (myOtts && !streamable) return [];
         const caption = inRegion && local.platform && !local.platform.startsWith('Not Streaming') ? local.platform : '';
         return [{ item: local, score: score * 2 + Number(streamable), saved: true, caption }];
@@ -1000,11 +1009,154 @@ function renderTonightRow(id, entries) {
     }));
 }
 
+function getHeroTitleKeys(item) {
+    const type = item.mediaType || item.type || '';
+    const title = String(item.title || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+    const keys = [getTonightTitleKey(item)];
+    if (title) keys.push(`title:${type}:${title}:${item.year || 'N/A'}`);
+    return keys;
+}
+
+// Rank each source before drawing from the deck.
+function scoreHeroCandidates(candidates, source) {
+    const subscriptions = getUserSubscriptions();
+    const languages = new Set(userProfile.languages.map(language => LANGUAGE_NAMES[language] || language));
+    const genres = new Set(userProfile.genres);
+    const rank = ({ item }) => {
+        if (source === 'watchlist') {
+            const added = item.addedAt;
+            const recency = Number(added?.toMillis?.() ?? added) || 0;
+            return recency + Math.random() * 3600000;
+        }
+        const type = item.mediaType || item.type;
+        const language = LANGUAGE_NAMES[item.language] || item.language;
+        const genreMatch = genres.has(item.genre) || (item.genreIds || []).some(id =>
+            genres.has(TMDB_GENRES[id]) || userProfile.genres.some(genre => TRENDING_GENRE_IDS[genre]?.[type] === Number(id)));
+        return Number(languages.has(language)) + Number(genreMatch) + Number(Number(item.rating) >= 7) + Math.random() * 0.15;
+    };
+
+    return candidates.map(pick => ({
+        pick: { ...pick, item: { ...pick.item, heroSourceKey: source } },
+        onOtts: source === 'watchlist' && itemIsOnSubscribedOTT(getTonightStreamingOptions(pick.item), subscriptions),
+        score: source === 'circle' ? 0 : rank(pick)
+    })).sort((a, b) => source === 'circle'
+        ? compareTonightCircleReviews(a.pick.review, b.pick.review)
+        : Number(b.onOtts) - Number(a.onOtts) || b.score - a.score
+    ).map(entry => entry.pick);
+}
+
+function buildTonightHeroPool(circleItems, readyItems, freshItems, { previousSource = '', reserveCircle = true, preferFresh = false } = {}) {
+    const assigned = new Set();
+    const sources = { circle: circleItems, watchlist: readyItems, fresh: freshItems };
+    const buckets = Object.fromEntries(Object.entries(sources).map(([source, candidates]) => [
+        source, scoreHeroCandidates(candidates, source).filter(({ item }) => {
+            const keys = getHeroTitleKeys(item);
+            if (keys.some(key => assigned.has(key))) return false;
+            keys.forEach(key => assigned.add(key));
+            return true;
+        })
+    ]));
+    const smallWatchlist = buckets.watchlist.length <= 3;
+    const hasFresh = buckets.fresh.length > 0;
+    const deck = [];
+    // Reserve an early Circle slot, then draw by source weight without replacing any title.
+    const circleSlot = reserveCircle && buckets.circle.length
+        ? Number(!previousSource && (buckets.watchlist.length || buckets.fresh.length) && Math.random() >= 0.5)
+        : -1;
+    let trustedSourceExhausted = preferFresh;
+    let lastSource = previousSource;
+    while (true) {
+        let selected;
+        if (deck.length === circleSlot) {
+            selected = 'circle';
+        } else if (trustedSourceExhausted && hasFresh) {
+            if (!buckets.fresh.length) break;
+            selected = 'fresh';
+        } else {
+            const available = Object.keys(buckets).filter(source => buckets[source].length &&
+                !(source === 'circle' && deck.length < circleSlot) &&
+                !(source === 'watchlist' && smallWatchlist && lastSource === 'watchlist'));
+            if (!available.length) break;
+            const totalWeight = available.reduce((total, source) => total + TONIGHT_HERO_TRUST_WEIGHTS[source], 0);
+            let draw = Math.random() * totalWeight;
+            selected = available.find(source => (draw -= TONIGHT_HERO_TRUST_WEIGHTS[source]) < 0) || available[available.length - 1];
+        }
+        deck.push(buckets[selected].shift());
+        lastSource = selected;
+        if (selected !== 'fresh' && !buckets[selected].length) trustedSourceExhausted = true;
+    }
+    return deck;
+}
+
+function resetTonightHeroDeck() {
+    tonightHeroDeck = [];
+    tonightHeroDeckSignature = '';
+    tonightHeroSeen.clear();
+    tonightHeroSeenSources.clear();
+}
+
+function rememberTonightHero(pick) {
+    getHeroTitleKeys(pick.item).forEach(key => tonightHeroSeen.add(key));
+    tonightHeroSeenSources.add(pick.item.heroSourceKey);
+}
+
+function getTonightCircleHeroPicks(circle, ready) {
+    const region = getActiveRegion();
+    const subscriptions = getUserSubscriptions();
+    const readyByTitle = new Map(ready.flatMap(pick => getHeroTitleKeys(pick.item).map(key => [key, pick])));
+    return circle.flatMap(pick => {
+        const saved = getHeroTitleKeys(pick.item).map(key => readyByTitle.get(key)).find(Boolean);
+        const item = saved?.item || {
+            ...pick.item,
+            ...tonightSavedAvailability.get(`${region}:${getTonightTitleKey(pick.item)}`)
+        };
+        if (!scoreTonightSituation(item, tonightTimeSlot, tonightFamilySafe)) return [];
+        if (useTonightMyOtts() && (getItemPlatformRegion(item) !== region ||
+            !isCandidateStreamableForUser(getTonightStreamingOptions(item), subscriptions))) return [];
+        return [{ ...pick, item, saved: Boolean(saved || pick.saved), list: saved ? getActiveSharedList() : pick.list }];
+    });
+}
+
+// Keep the current card and skip previously shown titles when new candidates arrive.
+function getTonightHeroDeck(circle, ready, fresh) {
+    if (tonightHeroListId !== activeListId) {
+        resetTonightHeroDeck();
+        tonightHeroListId = activeListId;
+    }
+    const sources = { circle, watchlist: ready, fresh };
+    const candidates = Object.values(sources).map(bucket => bucket.map(({ item, review, list, saved }) => [
+        getTonightTitleKey(item), item.docId, item.title, item.poster, item.year, item.rating, item.language, item.genre,
+        item.genreIds, item.addedAt, item.platforms, item.platformRegion, review, list?.id, list?.name, saved
+    ]));
+    const signature = JSON.stringify([getTonightSituationKey(), getTonightPreferenceKey(), candidates]);
+    if (signature === tonightHeroDeckSignature) return tonightHeroDeck;
+    tonightHeroDeckSignature = signature;
+
+    const previous = tonightHeroDeck[0];
+    const previousKeys = previous ? getHeroTitleKeys(previous.item) : [];
+    const previousSource = previous?.item.heroSourceKey;
+    const current = sources[previousSource]?.find(({ item }) => getHeroTitleKeys(item).some(key => previousKeys.includes(key)));
+    if (previous && !current) rememberTonightHero(previous);
+    const skip = item => getHeroTitleKeys(item).some(key => tonightHeroSeen.has(key) || (current && previousKeys.includes(key)));
+    const remaining = Object.fromEntries(Object.entries(sources).map(([source, bucket]) => [
+        source, bucket.filter(({ item }) => !skip(item))
+    ]));
+    const wasShown = source => previousSource === source || tonightHeroSeenSources.has(source);
+    const preferFresh = ['circle', 'watchlist'].some(source => wasShown(source) && !remaining[source].length);
+    const next = buildTonightHeroPool(remaining.circle, remaining.watchlist, remaining.fresh, {
+        previousSource: previousSource || '',
+        reserveCircle: !wasShown('circle'),
+        preferFresh
+    });
+    tonightHeroDeck = current ? [{ ...current, item: { ...current.item, heroSourceKey: previousSource } }, ...next] : next;
+    return tonightHeroDeck;
+}
+
 function renderTonightHero(picks, loading) {
     const hero = document.getElementById('tonightHero');
-    const pick = picks.length ? picks[tonightHeroIndex % picks.length] : null;
+    const pick = picks[0];
     const item = pick?.item;
-    const signature = JSON.stringify([activeListId, item, picks.length > 1, loading && !item]);
+    const signature = JSON.stringify([activeListId, item, pick?.caption, pick?.saved, picks.length > 1, loading && !item]);
     hero.tonightPick = pick;
     if (tonightHeroSignature === signature) return;
     tonightHeroSignature = signature;
@@ -1015,7 +1167,7 @@ function renderTonightHero(picks, loading) {
 
     const poster = createTonightPoster(item, 'w-24 shrink-0 self-start sm:w-36', () => {
         const current = hero.tonightPick;
-        if (current) openDetailPreview(current.item, current.saved === true);
+        if (current) openDetailPreview(current.item, current.saved === true, current.list || getActiveSharedList());
     });
     hero.innerHTML = `<div class="flex gap-4">
         <div class="min-w-0 flex-1 self-center">
@@ -1023,6 +1175,7 @@ function renderTonightHero(picks, loading) {
             <p class="mt-1 text-sm text-slate-600 dark:text-slate-300">${escapeHtml([
                 item.year, item.mediaType === 'tv' || item.type === 'tv' ? 'TV Show' : 'Movie', item.rating && item.rating !== 'N/A' ? `⭐ ${item.rating}` : ''
             ].filter(Boolean).join(' · '))}</p>
+            ${item.heroSourceKey === 'circle' && pick.caption ? `<p class="mt-1 text-xs font-semibold text-sky-700 dark:text-sky-300">${escapeHtml(pick.caption)}</p>` : ''}
             <p class="mt-2 line-clamp-3 text-sm text-slate-700 dark:text-slate-300">${escapeHtml(item.overview || '')}</p>
         </div>
     </div>
@@ -1034,11 +1187,13 @@ function renderTonightHero(picks, loading) {
     hero.firstElementChild.prepend(poster);
     const trailer = hero.querySelector('a');
     trailer.href = `https://www.youtube.com/results?search_query=${encodeURIComponent(`${item.title || ''} trailer`)}`;
+    trailer.addEventListener('click', () => trackEvent('hero_converted', { source: item.heroSourceKey, action: 'trailer' }));
     const id = item.id || item.tmdbId;
     if (id) fetchTMDBTrailerUrl(item.mediaType || item.type, id).then(url => { trailer.href = url; });
 
     const [action, next] = hero.lastElementChild.querySelectorAll('button');
     action.addEventListener('click', async () => {
+        trackEvent('hero_converted', { source: item.heroSourceKey, action: pick.saved ? 'watched' : 'add' });
         if (pick.saved && item.listId) return openWatchVerdictModal(item);
         action.disabled = true;
         try {
@@ -1056,7 +1211,8 @@ function renderTonightHero(picks, loading) {
         }
     });
     next.addEventListener('click', () => {
-        tonightHeroIndex += 1;
+        rememberTonightHero(pick);
+        tonightHeroDeck.shift();
         renderTonightHome();
     });
 }
@@ -1081,6 +1237,7 @@ function renderTonightHome(forceRefresh = false) {
         item: list.id === activeListId ? item : candidate,
         saved: list.id === activeListId,
         list,
+        review,
         caption: `${review.name || 'Friend'} • ${review.stars}⭐ in ${list.name || 'Shared list'}`
     }));
     const shelves = { Ready: ready.slice(0, 20), Circle: circle, Fresh: fresh };
@@ -1088,7 +1245,9 @@ function renderTonightHome(forceRefresh = false) {
     const preferenceKey = getTonightPreferenceKey();
     const loading = [`situation:${getTonightSituationKey()}`, `taste:${preferenceKey}`, `ai:${preferenceKey}`]
         .some(key => cache.pending.has(key));
-    renderTonightHero(ready.length ? ready.slice(0, 20) : fresh, loading);
+    const circleHero = getTonightCircleHeroPicks(circle, ready);
+    const deck = getTonightHeroDeck(circleHero, ready, fresh);
+    renderTonightHero(deck, loading);
     document.getElementById('tonightRefreshBtn').disabled = loading;
     document.getElementById('tonightFreshStatus').textContent = fresh.length ? '' : loading
         ? 'Finding fresh picks…' : 'No fresh streaming picks match these filters.';
@@ -1273,6 +1432,7 @@ function loadTonightSituationPicks(cache, visibleCount, force) {
 
 function updateTonightHome(force = false) {
     if (!currentUser || currentViewName !== 'tonight' || userProfileUid !== currentUser.uid) return;
+    if (force) resetTonightHeroDeck();
     const cache = getTonightCache();
     const region = getActiveRegion();
     const library = currentWatchlistItems;
