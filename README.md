@@ -1,6 +1,6 @@
-# Watchlist Studio
+# PlayNext
 
-**Stop scrolling. Know what to watch tonight.**
+**Stop scrolling. Know what to watch next.**
 
 Tonight brings together your watchlist, friends’ favorites, and fresh picks based on the time you have and the services you use.
 

@@ -1,6 +1,7 @@
 {
-  "name": "Watchlist Studio",
-  "short_name": "Watchlist",
+  "name": "PlayNext",
+  "short_name": "PlayNext",
+  "description": "Stop scrolling. Know what to watch next.",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#020617",

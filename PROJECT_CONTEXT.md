@@ -2,6 +2,13 @@
 
 **Current version and status.** v2.25.0 is implemented in the browser source. Live verification on GitHub Pages and confirmation of deployed Firestore rules are pending.
 
+### v2.25.1 PlayNext rebrand
+
+- Updated user-facing app identity and tagline to **PlayNext** and **“Stop scrolling. Know what to watch next.”** across `index.html`, `manifest.json`, `tour.js`, share text, and `README.md`. Added the v2.25.1 What's New entry dated 2026-12-02.
+- **Current version and status.** v2.25.1 is implemented in the browser source. Live GitHub Pages verification is pending.
+- Repository and GitHub Pages URL `/watchlist-manager/`, Firestore collection names, localStorage keys, and existing DOM IDs remain unchanged.
+- **Next steps.** Pause and gather real tester analytics on PlayNext, then build 📷 Photo / Screenshot-to-Watchlist.
+
 ### v2.25.0 Friends directory and audience sharing
 
 - Circle opens with **Friends** and **Shared Lists** tabs. The Friends tab searches `publicProfiles` by name prefix and lists incoming requests, sent requests, and accepted friends. The Circle button dots on desktop and mobile indicate incoming requests. The Library's Share / Join Lists shortcut opens the Shared Lists tab.

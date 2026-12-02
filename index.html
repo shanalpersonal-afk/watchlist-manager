@@ -6,8 +6,8 @@
     <link rel="manifest" href="manifest.json">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="Watchlist">
-    <title>Watchlist Studio v2.25.0</title>
+    <meta name="apple-mobile-web-app-title" content="PlayNext">
+    <title>PlayNext — v2.25.1</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
@@ -57,8 +57,8 @@
     <div id="splashScreen" class="flex flex-col items-center justify-center min-h-[80vh] text-center">
         <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-8 rounded-2xl max-w-md w-full shadow-2xl">
             <div class="text-5xl mb-4">🍿</div>
-            <h1 class="text-3xl font-extrabold text-sky-500 dark:text-sky-400 mb-2">Watchlist Studio</h1>
-            <p class="text-slate-500 dark:text-slate-400 text-sm mb-6">Stop scrolling. Know what to watch tonight.</p>
+            <h1 class="text-3xl font-extrabold text-sky-500 dark:text-sky-400 mb-2">PlayNext</h1>
+            <p class="text-slate-500 dark:text-slate-400 text-sm mb-6">Stop scrolling. Know what to watch next.</p>
             
             <ul class="text-left text-xs text-slate-700 dark:text-slate-300 space-y-3 mb-8 bg-slate-50 dark:bg-slate-950 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
                 <li>🎯 Picks for your time &amp; mood (30m meal, ~2h movie, or binge)</li>
@@ -86,7 +86,7 @@
     <!-- Main Dashboard -->
     <div id="appDashboard" class="hidden pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-8">
         <header class="sticky top-0 z-30 mb-4 flex h-[calc(3.5rem+env(safe-area-inset-top))] items-center justify-between border-b border-slate-200 bg-slate-100/85 pt-[env(safe-area-inset-top)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-950/85">
-            <h1 class="text-lg font-bold tracking-tight text-slate-900 dark:text-white">🍿 Watchlist</h1>
+            <h1 class="text-lg font-bold tracking-tight text-slate-900 dark:text-white">🍿 PlayNext</h1>
             <nav class="absolute left-1/2 hidden -translate-x-1/2 items-center gap-1 md:flex" aria-label="Main navigation">
                 <button id="navTonightBtn" type="button" onclick="switchView('tonight')" class="rounded-lg px-3 py-2 text-sm font-semibold transition-colors">✨ Tonight</button>
                 <button id="navLibraryBtn" type="button" onclick="switchView('library')" class="rounded-lg px-3 py-2 text-sm font-semibold transition-colors">My Library</button>
@@ -108,7 +108,7 @@
                 <button id="openWhatsNewBtn" type="button" class="flex w-full items-center justify-between rounded-xl px-3 py-3 text-left text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"><span>✨ What's New</span><span id="whatsNewDot" class="h-2 w-2 rounded-full bg-sky-500" aria-label="Unread updates"></span></button>
                 <button id="accountThemeBtn" type="button" onclick="toggleTheme()" class="w-full rounded-xl px-3 py-3 text-left text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800">Dark / Light Mode</button>
                 <button id="startTourBtn" type="button" class="w-full rounded-xl px-3 py-3 text-left text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800">Take a Tour</button>
-                <a href="https://github.com/shanalpersonal-afk/watchlist-manager/issues/new?title=Watchlist+Studio+Feedback" target="_blank" rel="noopener noreferrer" class="block w-full rounded-xl px-3 py-3 text-left text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800">💬 Send Feedback</a>
+                <a href="https://github.com/shanalpersonal-afk/watchlist-manager/issues/new?title=PlayNext+Feedback" target="_blank" rel="noopener noreferrer" title="Send Feedback" class="block w-full rounded-xl px-3 py-3 text-left text-sm font-semibold hover:bg-slate-100 dark:hover:bg-slate-800">💬 Send Feedback</a>
                 <button id="signOutBtn" type="button" class="w-full rounded-xl px-3 py-3 text-left text-sm font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950">Sign Out</button>
                 </div>
                 <div class="shrink-0 border-t border-slate-200 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-800"><button type="button" onclick="toggleAccountMenu(false)" class="w-full rounded-xl bg-sky-500 py-3 font-bold text-white">Done</button></div>
@@ -372,7 +372,7 @@
 
         <footer class="mt-8 border-t border-slate-200 dark:border-slate-800 pt-3 text-center text-[10px] text-slate-400 dark:text-slate-500">
             <p>Streaming availability powered by TMDB &amp; JustWatch.</p>
-            <p class="mt-1">v2.25.0</p>
+            <p class="mt-1">PlayNext v2.25.1</p>
             <details class="mx-auto mt-2 max-w-md text-left text-xs text-slate-500 dark:text-slate-400">
                 <summary class="cursor-pointer text-center">📱 How to Install as App</summary>
                 <ul class="mt-2 space-y-1">

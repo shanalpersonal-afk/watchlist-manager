@@ -345,7 +345,7 @@ async function shareActivePreview() {
     shareUrl.hash = '';
     shareUrl.searchParams.set('add', `${mediaType}:${tmdbId}`);
     try {
-        if (navigator.share) await navigator.share({ title: item.title || 'Watchlist title', text: `Add ${item.title || 'this title'} to your watchlist`, url: shareUrl.href });
+        if (navigator.share) await navigator.share({ title: item.title || 'PlayNext title', text: `Add ${item.title || 'this title'} to your PlayNext list`, url: shareUrl.href });
         else await copyShareUrl(shareUrl.href);
         trackEvent('title_shared', { media_type: mediaType });
     } catch (error) {

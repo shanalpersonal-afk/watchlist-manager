@@ -151,6 +151,7 @@ async function endWatchlistTour(markCompleted = true, wasSkipped = false) {
 }
 
 const APP_UPDATES = [
+    { version: 'v2.25.1', date: '2026-12-02', title: 'Meet PlayNext', items: ['Watchlist Studio is now PlayNext.', 'Stop scrolling. Know what to watch next.'] },
     { version: 'v2.25.0', date: '2026-12-02', title: 'Friends and hand-picked recommendations', items: ['Find friends by name, accept requests, and manage friendships from Circle.', 'Mark a title watched and choose whether to share it with all friends or selected friends.', 'See picks friends shared with you in Loved by Your Circle and Watch This Tonight.'] },
     { version: 'v2.24.4', date: '2026-12-02', title: 'Know what to watch tonight', items: ['Next Pick draws from friend favorites, your watchlist, and fresh picks without repeating a title.', 'The guided tour helps you pick something to watch, import titles, and share lists.'] },
     { version: 'v2.24.1', date: '2026-12-02', title: 'More fresh picks on Tonight', items: ['Choose a time slot and combine it with Family Safe or My OTTs.', 'Tonight searches more of your regional streaming catalog when fresh picks run low.'] },
