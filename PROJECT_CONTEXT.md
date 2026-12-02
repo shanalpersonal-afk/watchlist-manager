@@ -1,6 +1,11 @@
 # Project Context: Watchlist Studio
 
-**Current version and status.** PlayNext v2.25.2 is implemented in the browser source. Live GitHub Pages verification and confirmation of deployed Firestore rules are pending.
+**Current version and status.** PlayNext v2.25.3 is implemented in the browser source. Live GitHub Pages verification and confirmation of deployed Firestore rules are pending.
+
+### v2.25.3 Friendship request permissions fix
+
+- `sendFriendRequest()` creates friendship documents with a plain Firestore `.set({ ... })`. It writes the sorted UID pair and sets `requestedBy` to the signed-in user UID.
+- **Status.** Implemented in browser source. GitHub Pages and deployed Firestore rules verification are pending.
 
 ### v2.25.2 Mark Watched from Tonight and add friends to Shared Lists
 

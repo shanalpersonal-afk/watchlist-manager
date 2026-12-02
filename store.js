@@ -438,21 +438,18 @@ function loadFriendships() {
 async function sendFriendRequest(targetUser) {
     const user = currentUser;
     if (!db || !user || !targetUser?.uid || targetUser.uid === user.uid) return;
-    const users = [user.uid, targetUser.uid].sort();
-    const ref = db.collection('friendships').doc(getFriendshipPairId(...users));
-    await db.runTransaction(async transaction => {
-        const snapshot = await transaction.get(ref);
-        if (currentUser?.uid !== user.uid || snapshot.exists) return;
-        transaction.set(ref, {
-            users,
-            status: 'pending',
-            requestedBy: user.uid,
-            userProfiles: {
-                [user.uid]: { name: user.displayName || 'User', photoURL: user.photoURL || '' },
-                [targetUser.uid]: { name: targetUser.name || 'User', photoURL: targetUser.photoURL || '' }
-            },
-            updatedAt: Date.now()
-        });
+    if (currentUser?.uid !== user.uid) return;
+    const pair = [currentUser.uid, targetUser.uid].sort();
+    const ref = db.collection("friendships").doc(getFriendshipPairId(...pair));
+    await ref.set({
+        users: pair,
+        status: "pending",
+        requestedBy: currentUser.uid,
+        userProfiles: {
+            [currentUser.uid]: { name: currentUser.displayName || "User", photoURL: currentUser.photoURL || "" },
+            [targetUser.uid]: { name: targetUser.name || "User", photoURL: targetUser.photoURL || "" }
+        },
+        updatedAt: Date.now()
     });
 }
 
